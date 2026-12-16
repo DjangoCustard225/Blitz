@@ -51,32 +51,6 @@ Blitz signs the app with [zsign](https://github.com/zhlynn/zsign), then serves i
 
 Install only apps you have the right to install.
 
-## Build
-
-You can build on Linux or macOS. Blitz 0.1 was built on Linux with Swift 6.4, xtool 1.20.1 and the iOS 27.2 SDK.
-
-1. Install [Swift](https://www.swift.org/install/) 6.2 or later.
-2. Install [xtool](https://github.com/xtool-org/xtool) by following its installation guide.
-3. Get the iOS SDK. Download `Xcode.xip` (Xcode 26 or later) from [Apple's developer downloads](https://developer.apple.com/download/all/), then run:
-
-   ```sh
-   xtool sdk install /path/to/Xcode.xip
-   ```
-
-4. Clone and build:
-
-   ```sh
-   git clone https://github.com/DjangoCustard225/blitz.git
-   cd blitz
-   ./build.sh
-   ```
-
-The result is `Blitz.ipa` in the project folder. It isn't signed for your iPhone, so install it as described under [Install](#install).
-
-`build.sh` copies the sources to `/tmp/blitz-build` and builds there, so your home folder path doesn't end up in the app. Set `BLITZ_BUILD_DIR` to build somewhere else.
-
-A prebuilt static OpenSSL 3.5.10 library for arm64 iOS is included in `Vendor/openssl`, so you don't need to build OpenSSL.
-
 ## Credits
 
 - [zsign](https://github.com/zhlynn/zsign) (MIT), modified for speed
