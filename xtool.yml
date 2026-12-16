@@ -1,0 +1,6 @@
+version: 1
+bundleID: app.blitzsign.ios
+infoPath: Info.plist
+iconPath: AppIcon.png
+resources:
+  - Resources/Licenses.txt

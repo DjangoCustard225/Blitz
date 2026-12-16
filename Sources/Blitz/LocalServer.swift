@@ -1,0 +1,178 @@
+import Foundation
+import Network
+import Security
+
+/// Minimal loopback-only web server: serves a fixed set of files by path.
+final class LocalServer {
+    struct File: Sendable {
+        let type: String
+        let size: UInt64
+        /// Up to `count` bytes at an offset; nil on a read error.
+        let read: @Sendable (UInt64, Int) -> Data?
+
+        init(type: String, data: Data) {
+            self.type = type
+            self.size = UInt64(data.count)
+            self.read = { offset, count in
+                let start = Int(min(offset, UInt64(data.count)))
+                return data.subdata(in: start..<min(data.count, start + count))
+            }
+        }
+
+        init(type: String, size: UInt64, read: @escaping @Sendable (UInt64, Int) -> Data?) {
+            self.type = type
+            self.size = size
+            self.read = read
+        }
+    }
+
+    /// Handles a POST: the path and body in, the address to redirect to out.
+    typealias Posted = @Sendable (String, Data) -> String?
+
+    private var listener: NWListener?
+    /// Connections run off the main thread, so sending a large IPA never stalls the interface.
+    private let queue = DispatchQueue(label: "LocalServer", qos: .userInitiated)
+
+    func start(port: UInt16, identity: SecIdentity?, files: [String: File],
+               sent: @escaping @Sendable (String) -> Void = { _ in },
+               posted: Posted? = nil) throws {
+        let tcp = NWProtocolTCP.Options()
+        let params: NWParameters
+        if let identity, let secIdentity = sec_identity_create(identity) {
+            let tls = NWProtocolTLS.Options()
+            sec_protocol_options_set_local_identity(tls.securityProtocolOptions, secIdentity)
+            params = NWParameters(tls: tls, tcp: tcp)
+        } else {
+            params = NWParameters(tls: nil, tcp: tcp)
+        }
+        params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)
+        params.allowLocalEndpointReuse = true
+
+        let listener = try NWListener(using: params)
+        let queue = self.queue
+        listener.newConnectionHandler = { connection in
+            connection.start(queue: queue)
+            Self.read(connection, Data(), files, sent, posted)
+        }
+        listener.start(queue: queue)
+        self.listener = listener
+    }
+
+    func stop() {
+        listener?.cancel()
+        listener = nil
+    }
+
+    private static func read(_ connection: NWConnection, _ buffer: Data,
+                             _ files: [String: File],
+                             _ sent: @escaping (String) -> Void, _ posted: Posted?) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, done, error in
+            var buffer = buffer
+            if let data { buffer.append(data) }
+            if let split = buffer.range(of: Data("\r\n\r\n".utf8)) {
+                let head = String(decoding: buffer[..<split.upperBound], as: UTF8.self)
+                if head.hasPrefix("POST "), let posted {
+                    // Wait for the whole body before answering.
+                    let length = head.split(separator: "\r\n").first { $0.lowercased().hasPrefix("content-length:") }
+                        .flatMap { Int($0.drop { $0 != ":" }.dropFirst().trimmingCharacters(in: .whitespaces)) } ?? 0
+                    let body = buffer[split.upperBound...]
+                    if body.count >= length, length > 0 {
+                        answer(connection, head, Data(body), posted)
+                        return
+                    }
+                } else {
+                    respond(connection, head, files, sent)
+                    return
+                }
+            }
+            if done || error != nil || buffer.count > 1 << 18 {
+                connection.cancel()
+            } else {
+                read(connection, buffer, files, sent, posted)
+            }
+        }
+    }
+
+    private static func answer(_ connection: NWConnection, _ head: String, _ body: Data,
+                               _ posted: Posted) {
+        let parts = head.prefix { $0 != "\r" && $0 != "\r\n" }.split(separator: " ")
+        let path = parts.count > 1 ? String(parts[1]) : ""
+        let reply: String
+        if let location = posted(path, body) {
+            // iOS expects a permanent redirect after a Profile Service reply.
+            reply = "HTTP/1.1 301 Moved Permanently\r\nLocation: \(location)\r\n"
+        } else {
+            reply = "HTTP/1.1 400 Bad Request\r\n"
+        }
+        connection.send(content: Data((reply + "Content-Length: 0\r\nConnection: close\r\n\r\n").utf8),
+                        contentContext: .finalMessage, isComplete: true,
+                        completion: .contentProcessed { _ in connection.cancel() })
+    }
+
+    private static func respond(_ connection: NWConnection, _ request: String,
+                                _ files: [String: File],
+                                _ sent: @escaping (String) -> Void) {
+        let parts = request.prefix { $0 != "\r" && $0 != "\r\n" }.split(separator: " ")
+        let method = parts.first.map(String.init) ?? ""
+        let path = parts.count > 1 ? String(parts[1]) : ""
+        let file = files[path]
+        // iOS resumes an interrupted app download with "Range: bytes=N-".
+        var range: (start: UInt64, end: UInt64)?
+        if let file, let header = request.split(separator: "\r\n").first(where: {
+            $0.lowercased().hasPrefix("range:")
+        }) {
+            let spec = header.drop { $0 != "=" }.dropFirst().split(separator: ",").first ?? ""
+            let bounds = spec.split(separator: "-", omittingEmptySubsequences: false)
+            if bounds.count == 2, let start = UInt64(bounds[0].trimmingCharacters(in: .whitespaces)) {
+                let end = UInt64(bounds[1].trimmingCharacters(in: .whitespaces)).map { min($0, file.size - 1) }
+                    ?? file.size - 1
+                if start <= end, file.size > 0 { range = (start, end) }
+            }
+        }
+        var head: String
+        if let file, let range {
+            head = "HTTP/1.1 206 Partial Content\r\n"
+            head += "Content-Range: bytes \(range.start)-\(range.end)/\(file.size)\r\n"
+            head += "Content-Length: \(range.end - range.start + 1)\r\n"
+        } else {
+            head = "HTTP/1.1 \(file == nil ? "404 Not Found" : "200 OK")\r\n"
+            head += "Content-Length: \(file?.size ?? 0)\r\n"
+        }
+        head += "Content-Type: \(file?.type ?? "text/plain")\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n"
+        guard let file, method != "HEAD" else {
+            connection.send(content: Data(head.utf8), contentContext: .finalMessage, isComplete: true,
+                            completion: .contentProcessed { _ in connection.cancel() })
+            return
+        }
+        connection.send(content: Data(head.utf8), completion: .contentProcessed { _ in })
+        let start = range?.start ?? 0
+        let end = (range?.end ?? (file.size > 0 ? file.size - 1 : 0)) + (file.size > 0 ? 1 : 0)
+        sendBody(connection, file, from: start, to: end, path, sent)
+    }
+
+    /// Sends the body a piece at a time, each read as the last one is handed to the network,
+    /// so even a large IPA is never held in memory whole.
+    private static func sendBody(_ connection: NWConnection, _ file: File, from offset: UInt64, to end: UInt64,
+                                 _ path: String, _ sent: @escaping (String) -> Void) {
+        let want = Int(min(UInt64(4 << 20), end > offset ? end - offset : 0))
+        guard let chunk = file.read(offset, want), chunk.count == want else {
+            connection.cancel() // the file could not be read: the client sees a short body
+            return
+        }
+        let next = offset + UInt64(chunk.count)
+        let last = next >= end
+        // Every piece is a complete send of its own. (A piece left "incomplete" holds back the
+        // final one, which then never goes out: the download stalls just before the end.)
+        connection.send(content: chunk, contentContext: last ? .finalMessage : .defaultMessage, isComplete: true,
+                        completion: .contentProcessed { error in
+            if error != nil {
+                connection.cancel()
+            } else if last {
+                sent(path)
+                connection.cancel()
+            } else {
+                sendBody(connection, file, from: next, to: end, path, sent)
+            }
+        })
+    }
+}
