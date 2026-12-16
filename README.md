@@ -1,4 +1,12 @@
-# Blitz
+<p align="center">
+  <img src="docs/app-icon.png" width="112" alt="Blitz app icon">
+</p>
+
+<h1 align="center">Blitz</h1>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/iOS-26%2B-007AFF?style=flat-square" alt="Requires iOS 26 or later">
+</p>
 
 Your apps, installed in a jiffy.
 
