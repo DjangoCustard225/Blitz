@@ -1,0 +1,86 @@
+{
+  "fill" : {
+    "linear-gradient" : [
+      "srgb:0.38039,0.36471,0.96078,1.00000",
+      "srgb:0.22745,0.18431,0.81176,1.00000"
+    ],
+    "orientation" : {
+      "start" : {
+        "x" : 0.05,
+        "y" : 0
+      },
+      "stop" : {
+        "x" : 0.95,
+        "y" : 1
+      }
+    }
+  },
+  "fill-specializations" : [
+    {
+      "appearance" : "dark",
+      "value" : {
+        "linear-gradient" : [
+          "srgb:0.38039,0.36471,0.96078,1.00000",
+          "srgb:0.22745,0.18431,0.81176,1.00000"
+        ],
+        "orientation" : {
+          "start" : {
+            "x" : 0.05,
+            "y" : 0
+          },
+          "stop" : {
+            "x" : 0.95,
+            "y" : 1
+          }
+        }
+      }
+    },
+    {
+      "appearance" : "tinted",
+      "value" : "automatic"
+    }
+  ],
+  "groups" : [
+    {
+      "layers" : [
+        {
+          "fill-specializations" : [
+            {
+              "appearance" : "tinted",
+              "value" : {
+                "solid" : "srgb:0.85098,0.85098,0.85098,1.00000"
+              }
+            }
+          ],
+          "image-name" : "Bolt.png",
+          "name" : "Bolt"
+        },
+        {
+          "fill-specializations" : [
+            {
+              "appearance" : "tinted",
+              "value" : {
+                "solid" : "srgb:1.00000,1.00000,1.00000,1.00000"
+              }
+            }
+          ],
+          "image-name" : "B.png",
+          "name" : "B"
+        }
+      ],
+      "name" : "Blitz",
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.5
+      },
+      "specular" : true,
+      "translucency" : {
+        "enabled" : false,
+        "value" : 0
+      }
+    }
+  ],
+  "supported-platforms" : {
+    "squares" : "shared"
+  }
+}

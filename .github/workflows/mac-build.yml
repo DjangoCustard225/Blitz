@@ -1,0 +1,62 @@
+name: Mac IPA
+
+# Builds the unsigned IPA on a GitHub macOS runner, where Xcode's actool compiles
+# AppIcon.icon so the app gets the system's clear and tinted icon appearances.
+# Run it from the Actions tab.
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: macOS runner image (needs Xcode 26 or later)
+        default: xcode-27
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runner || 'xcode-27' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select Xcode
+        run: |
+          ls -d /Applications/Xcode*.app
+          xcode=$(ls -d /Applications/Xcode_2[6-9]*.app 2>/dev/null | sort -V | tail -1 || true)
+          if [[ -n "$xcode" ]]; then sudo xcode-select -s "$xcode"; fi
+          xcodebuild -version
+          sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+          echo "iOS SDK $sdk"
+          if [[ "${sdk%%.*}" -lt 26 ]]; then echo "::error::Xcode with the iOS 26 SDK is not installed on this runner"; exit 1; fi
+      - name: Install xtool
+        run: |
+          curl -fsSL https://github.com/xtool-org/xtool/releases/download/1.26.0/xtool.app.zip -o "$RUNNER_TEMP/xtool.app.zip"
+          unzip -q "$RUNNER_TEMP/xtool.app.zip" -d "$RUNNER_TEMP/xtool"
+          echo "$RUNNER_TEMP/xtool/xtool.app/Contents/MacOS" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/xtool/xtool.app/Contents/MacOS/xtool" --version
+      - name: Build unsigned IPA
+        run: BLITZ_BUILD_DIR="$RUNNER_TEMP/blitz-build" bash build.sh
+      - name: Verify adaptive icon
+        run: |
+          python3 - <<'PY'
+          import plistlib, zipfile
+          with zipfile.ZipFile("Blitz.ipa") as archive:
+              names = set(archive.namelist())
+              assert "Payload/Blitz.app/Assets.car" in names
+              assert "Payload/Blitz.app/AppIcon.png" not in names
+              info = plistlib.loads(archive.read("Payload/Blitz.app/Info.plist"))
+              primary = info["CFBundleIcons"]["CFBundlePrimaryIcon"]
+              assert primary["CFBundleIconName"] == "AppIcon", primary
+              assert "CFBundleIconFile" not in info, info.get("CFBundleIconFile")
+          print("Adaptive icon compiled into Assets.car and selected by CFBundleIconName.")
+          PY
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Blitz-IPA
+          path: Blitz.ipa
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
