@@ -8,55 +8,55 @@
   <img src="https://img.shields.io/badge/iOS-26%2B-007AFF?style=flat-square" alt="Requires iOS 26 or later">
 </p>
 
-Your apps, installed in a jiffy.
+Sideload iOS apps using nothing but your iPhone.
 
-Blitz signs IPA files and installs them, all on your iPhone. After you install Blitz itself, you need no computer, no server, no pairing file and no loopback VPN.
+Blitz signs IPA files and installs them directly on your iPhone. Once Blitz itself is installed, you need nothing else: no computer, no VPN, no pairing file.
 
 ## Features
 
-- **Signs on the iPhone.** Most apps take a few seconds.
-- **Installs from the app,** with the standard iOS install prompt.
-- **Share to Blitz.** Share an IPA from Files or another app, and Blitz signs and installs it.
-- **Discover.** Browse the AltStore and Feather sources you add, as a list, a compact list or with screenshots. It starts empty: paste a link to add a source, or import a list you exported.
-- **App extensions.** Keep or remove them for each app.
-- **Guided setup** on first launch.
+- **On-device signing.** Most apps sign in a few seconds.
+- **Installs from the app** through the standard iOS install prompt.
+- **Share to Blitz.** Send an IPA from Files or any other app, and Blitz signs and installs it.
+- **Discover.** Add AltStore and Feather sources, then browse them as a list, a compact list, or with screenshots. Add a source by pasting its link, and import or export your whole list as a file.
+- **App extensions.** Keep or remove them per app.
+- **Guided setup** the first time you open the app.
 
 ## Requirements
 
 - A **paid** Apple Developer account. Free Apple IDs can't create the API key Blitz needs.
 - iOS 26 or later, on an iPhone XS or newer.
-- Another way to install Blitz the first time: AltStore, SideStore, Feather, or a computer.
+- A way to install Blitz the first time: AltStore, SideStore, Feather, or a computer.
 
-Blitz 0.2 has only been tested on an iPhone 16 with iOS 27.
+Blitz 0.2 has only been tested on an iPhone 16 running iOS 27.
 
 ## Install
 
 1. Download `Blitz.ipa` from [Releases](../../releases).
-2. Install it with the tool of your choice, signed with your developer account.
+2. Install it with the sideloading tool you already use, signed with your developer account.
 3. Turn on Developer Mode in Settings → Privacy & Security.
 4. Open Blitz and follow the setup.
 
 ## Setup
 
-Blitz walks you through this:
+Blitz walks you through four steps:
 
-1. **Install certificate.** Your iPhone makes its own. Install the profile, then turn it on under Settings → General → About → Certificate Trust Settings.
-2. **API key.** In App Store Connect, go to Users and Access → Integrations and create a Team Key with Admin access. Add its Issuer ID, Key ID and `.p8` file.
+1. **Install certificate.** Your iPhone makes its own. Install the profile, then enable it under Settings → General → About → Certificate Trust Settings.
+2. **API key.** In App Store Connect, open Users and Access → Integrations and create a Team Key with Admin access. Enter its Issuer ID and Key ID, and add the `.p8` file.
 3. **Your iPhone's UDID.** Pick it from your account, read it with a temporary profile, or type it in.
 4. **Signing certificate.** Blitz creates a development certificate on your account.
 
-If Apple says you already have a development certificate made with an API key, revoke it in your developer account and try again. Apps signed with it may stop opening.
+If Apple says you already have a development certificate from an API key, revoke it in your developer account and try again. Apps signed with the old one may stop opening.
 
 ## How it works
 
-Blitz signs the app with [zsign](https://github.com/zhlynn/zsign), then serves it to iOS from a small web server that only the iPhone itself can reach. iOS installs it the same way it installs in-house apps from a company website.
+Blitz signs the app with [zsign](https://github.com/zhlynn/zsign), then serves it from a small web server that only your iPhone can reach. iOS installs it the same way a company installs its own in-house apps from a website.
 
 ## Security and privacy
 
-- Your API key and signing key are stored in the iPhone's Keychain and stay on that device.
-- Each iPhone makes its own install certificate. The authority's private key is discarded as soon as it has signed the server certificate, so nothing else can be issued under it.
-- Blitz has no analytics and no server of its own. It connects to Apple's App Store Connect API, the sources you add, and the download and image links they list.
-- The install address is `127.0.0.1.sslip.io`, a public DNS name that points back to your own iPhone.
+- Your API key and signing key live in the iPhone's Keychain and never leave the device.
+- Each iPhone makes its own install certificate. The authority's private key is thrown away the moment it signs the server certificate, so nothing else can be issued under it.
+- Blitz has no analytics and no server of its own. It talks only to Apple's App Store Connect API and to the sources you add, plus the download and image links those sources list.
+- The install address, `127.0.0.1.sslip.io`, is a public DNS name that points straight back to your own iPhone.
 
 Install only apps you have the right to install.
 
