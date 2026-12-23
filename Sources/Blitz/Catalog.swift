@@ -9,6 +9,7 @@ final class Catalog {
         var repo: Repo?
         var error: String?
         var id: String { url }
+        var name: String { repo?.name ?? URL(string: url)?.host() ?? "Source" }
     }
 
     private(set) var sources: [Source]
@@ -47,15 +48,52 @@ final class Catalog {
         }
     }
 
-    func add(_ text: String) async throws {
-        var address = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !address.contains("://") { address = "https://" + address }
-        guard !sources.contains(where: { $0.url == address }) else {
-            throw APIError(errorDescription: "You already added that source.")
+    /// Adds every source linked in `text` that loads. Returns how many that was.
+    func add(_ text: String) async throws -> Int {
+        let links = try newLinks(in: text)
+        let tasks = links.map { link in (link, Task { try await Self.fetch(link) }) }
+        var added = 0
+        var failures: [(link: String, error: Error)] = []
+        for (link, task) in tasks {
+            switch await task.result {
+            case .success(let repo):
+                guard !sources.contains(where: { $0.url == link }) else { continue }
+                sources.append(Source(url: link, repo: repo))
+                added += 1
+            case .failure(let error): failures.append((link, error))
+            }
         }
-        let repo = try await Self.fetch(address)
-        sources.append(Source(url: address, repo: repo))
         save()
+        if let first = failures.first {
+            guard links.count > 1 else { throw first.error }
+            let hosts = failures.map { URL(string: $0.link)?.host() ?? $0.link }
+            throw APIError(errorDescription: "Added \(added) of \(links.count). Couldn't load \(hosts.formatted()).")
+        }
+        return added
+    }
+
+    /// Adds every source in an exported list, even any that can't be reached right now.
+    func restore(_ file: URL) throws -> Int {
+        let scoped = file.startAccessingSecurityScopedResource()
+        defer { if scoped { file.stopAccessingSecurityScopedResource() } }
+        guard let text = try? String(contentsOf: file, encoding: .utf8) else {
+            throw APIError(errorDescription: "Couldn't read that file.")
+        }
+        let links = try newLinks(in: text)
+        sources += links.map { Source(url: $0) }
+        save()
+        Task { await refresh() }
+        return links.count
+    }
+
+    private func newLinks(in text: String) throws -> [String] {
+        let links = SourceLinks.find(in: text)
+        guard !links.isEmpty else { throw APIError(errorDescription: "No source link found.") }
+        let new = links.filter { link in !sources.contains { $0.url == link } }
+        guard !new.isEmpty else {
+            throw APIError(errorDescription: "You already added \(links.count == 1 ? "that source" : "all of those").")
+        }
+        return new
     }
 
     func remove(_ offsets: IndexSet) {
