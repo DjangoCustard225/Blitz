@@ -93,20 +93,21 @@ final class SetupModel {
         var ready: SigningKeys?
         await run {
             // Reuse this phone's certificate if the account still has it.
-            var identity = SigningIdentity.load()
+            var identity = SigningIdentity.stored.load()
             if let saved = identity, try await !AppleAPI(keys: partial).hasCertificate(saved.cert) {
                 identity = nil
             }
             if identity == nil {
-                identity = try await newIdentity()
-                try identity?.save()
+                let made = try await newIdentity()
+                try SigningIdentity.stored.save(made)
+                identity = made
             }
             guard let identity else { return }
             let keys = SigningKeys(
                 key_id: keyID.trimmed, issuer_id: issuer.trimmed, p8: p8,
                 p12: identity.p12, p12_password: identity.p12_password,
                 cert: identity.cert, team: identity.team, udid: udid.trimmed)
-            try keys.save()
+            try SigningKeys.stored.save(keys)
             ready = keys
         }
         return ready

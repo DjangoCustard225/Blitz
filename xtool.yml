@@ -4,3 +4,4 @@ infoPath: Info.plist
 iconPath: AppIcon.png
 resources:
   - Resources/Licenses.txt
+  - docs/app-icon.png

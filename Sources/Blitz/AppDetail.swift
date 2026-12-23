@@ -5,6 +5,7 @@ struct AppDetail<Action: View>: View {
     let app: RepoApp
     @ViewBuilder let action: Action
 
+    @Environment(\.sharedFiles) private var sharedFiles
     @State private var viewing: Screenshot?
     @State private var headerVisible = true
 
@@ -67,6 +68,7 @@ struct AppDetail<Action: View>: View {
         .fullScreenCover(item: $viewing) { start in
             ScreenshotViewer(urls: app.screenshots, selection: start.id)
         }
+        .onChange(of: sharedFiles) { viewing = nil }
     }
 
     private var header: some View {

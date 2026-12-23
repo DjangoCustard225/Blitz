@@ -5,13 +5,16 @@ import UniformTypeIdentifiers
 struct InstallView: View {
     let keys: SigningKeys?
     @ObservedObject var installer: Installer
-    /// An IPA downloaded in Discover, waiting to be signed.
+    /// An IPA downloaded in Discover or shared from another app, waiting to be signed.
     @Binding var incoming: URL?
 
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.sharedFiles) private var sharedFiles
     @State private var picking = false
     @State private var step: SigningStep?
     @State private var signed: SignedApp?
+    /// Signed while Blitz wasn't on screen, so the install starts when it is.
+    @State private var installWhenActive = false
     /// The extensions of the IPA being signed while we ask whether to keep them.
     @State private var extensionNames: [String] = []
     @State private var extensionAnswer: CheckedContinuation<Bool?, Never>?
@@ -36,6 +39,13 @@ struct InstallView: View {
             .navigationTitle("Install")
             .onChange(of: incoming, initial: true) { takeIncoming() }
             .onChange(of: step) { takeIncoming() }
+            .onChange(of: keys == nil) { takeIncoming() }
+            .onChange(of: sharedFiles) { picking = false }
+            .onChange(of: scenePhase) {
+                guard scenePhase == .active, installWhenActive, let signed else { return }
+                installWhenActive = false
+                installer.install(signed)
+            }
             .fileImporter(isPresented: $picking,
                           allowedContentTypes: [UTType(filenameExtension: "ipa") ?? .data]) { result in
                 if case .success(let url) = result { sign(url) }
@@ -111,7 +121,10 @@ struct InstallView: View {
 
             Section {
                 VStack(spacing: 12) {
-                    Button { installer.install(app) } label: {
+                    Button {
+                        installWhenActive = false
+                        installer.install(app)
+                    } label: {
                         Text(installer.state == .idle || installer.state.failed ? "Install" : "Install Again")
                             .frame(maxWidth: .infinity)
                     }
@@ -176,13 +189,14 @@ struct InstallView: View {
     private func takeIncoming() {
         guard step == nil, keys != nil, let url = incoming else { return }
         incoming = nil
-        sign(url)
+        sign(SharedFile.claim(url))
     }
 
     private func sign(_ url: URL) {
         guard let keys else { return }
         error = nil
         signed = nil
+        installWhenActive = false
         installer.reset()
         step = .unpack
         background.begin()
@@ -203,8 +217,13 @@ struct InstallView: View {
                     return
                 }
                 signed = app
-                // iOS only shows its prompt for the app on screen.
-                if scenePhase == .active { installer.install(app) }
+                // iOS only shows its prompt for the app on screen. Ask UIKit: this task would only
+                // see the scene phase from when it started.
+                if UIApplication.shared.applicationState == .active {
+                    installer.install(app)
+                } else {
+                    installWhenActive = true
+                }
             } catch {
                 self.error = error.localizedDescription
                 background.end()
@@ -272,7 +291,7 @@ private struct TimingList: View {
                     Text("\(timing.seconds, format: .number.precision(.fractionLength(2))) s")
                         .monospacedDigit()
                 } label: {
-                    Text(timing.step.trimmingCharacters(in: CharacterSet(charactersIn: "(")).capitalizedFirst)
+                    Text(timing.step.capitalizedFirst)
                         .foregroundStyle(main ? .primary : .secondary)
                         .padding(.leading, main ? 0 : 16)
                 }

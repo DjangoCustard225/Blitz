@@ -6,6 +6,7 @@ struct DiscoverView: View {
     let canSign: Bool
     let install: (URL) -> Void
 
+    @Environment(\.sharedFiles) private var sharedFiles
     @State private var search = ""
     @State private var editing = false
     @State private var needsKeys = false
@@ -83,6 +84,10 @@ struct DiscoverView: View {
                 Button("Sources", systemImage: "list.bullet") { editing = true }
             }
             .sheet(isPresented: $editing) { SourcesView(catalog: catalog) }
+            .onChange(of: sharedFiles) {
+                editing = false
+                needsKeys = false
+            }
             .task { await catalog.refresh() }
             .alert("Set Up Signing First", isPresented: $needsKeys) {
             } message: {

@@ -5,17 +5,17 @@ import UIKit
 @MainActor @Observable
 final class DeviceCheck {
     private(set) var trusted: Bool?
+    private(set) var checking = false
     private(set) var waiting = false
     var error: String?
 
+    @ObservationIgnored private let probe = LocalServer()
     @ObservationIgnored private let secure = LocalServer()
     @ObservationIgnored private let plain = LocalServer()
     @ObservationIgnored private let silence = Silence()
     private let base = "https://\(Installer.host):8445"
 
-    private(set) var checking = false
     @ObservationIgnored private var running: Task<Void, Never>?
-    @ObservationIgnored private let probe = LocalServer()
 
     /// The certificate is trusted if we can fetch a page from our own server over it. Calls made
     /// while a check runs wait for that one, so checks never trip over each other's server.
@@ -89,7 +89,7 @@ final class DeviceCheck {
             try secure.start(port: 8445, identity: try Installer.identity(),
                              files: ["/done": LocalServer.File(type: "text/html", data: done)],
                              posted: { [weak self, base] path, body in
-                guard path == "/udid", let udid = Self.udid(in: body) else { return nil }
+                guard path == "/udid", let udid = PropertyList.embedded(in: body)?["UDID"] as? String else { return nil }
                 Task { @MainActor in
                     found(udid)
                     self?.finish()
@@ -108,7 +108,7 @@ final class DeviceCheck {
         }
     }
 
-    func finish() {
+    private func finish() {
         waiting = false
         silence.stop()
         plain.stop()
@@ -118,14 +118,24 @@ final class DeviceCheck {
             if !waiting { secure.stop() }
         }
     }
+}
 
-    /// The reply is a signed blob with the property list readable inside it.
-    private nonisolated static func udid(in body: Data) -> String? {
-        guard let start = body.range(of: Data("<?xml".utf8)),
-              let end = body.range(of: Data("</plist>".utf8), in: start.lowerBound..<body.endIndex),
-              let plist = try? PropertyListSerialization.propertyList(
-                  from: body.subdata(in: start.lowerBound..<end.upperBound), format: nil) as? [String: Any]
-        else { return nil }
-        return plist["UDID"] as? String
+extension View {
+    /// Checks the certificate when this appears, and whenever the user comes back to Blitz.
+    func checksTrust(_ check: DeviceCheck) -> some View {
+        modifier(TrustChecks(check: check))
+    }
+}
+
+private struct TrustChecks: ViewModifier {
+    let check: DeviceCheck
+    @Environment(\.scenePhase) private var scenePhase
+
+    func body(content: Content) -> some View {
+        content
+            .task { await check.checkTrust() }
+            .onChange(of: scenePhase) {
+                if scenePhase == .active { Task { await check.checkTrust() } }
+            }
     }
 }

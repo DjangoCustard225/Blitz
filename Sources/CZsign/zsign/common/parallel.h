@@ -1,5 +1,5 @@
 #pragma once
-// Autosign: run independent work items on every core.
+// Blitz: run independent work items on every core.
 #include <algorithm>
 #include <atomic>
 #include <thread>
