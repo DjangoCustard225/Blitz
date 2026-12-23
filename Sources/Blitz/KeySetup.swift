@@ -7,6 +7,7 @@ struct KeySetup: View {
     let check: DeviceCheck
     @State private var model = SetupModel()
     @State private var picking = false
+    @Environment(\.sharedFiles) private var sharedFiles
 
     var body: some View {
         @Bindable var model = model
@@ -19,6 +20,7 @@ struct KeySetup: View {
             .fileImporter(isPresented: $picking, allowedContentTypes: [UTType(filenameExtension: "p8") ?? .data, .data]) {
                 model.readKey($0)
             }
+            .onChange(of: sharedFiles) { picking = false }
             LinkRow(title: "Open App Store Connect API Keys", symbol: "safari", url: Links.apiKeys)
         } header: {
             Text("App Store Connect API Key")

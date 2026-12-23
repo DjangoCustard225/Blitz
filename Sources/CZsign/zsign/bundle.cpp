@@ -5,10 +5,8 @@
 #include "macho.h"
 #include "sys/stat.h"
 #include "sys/types.h"
-#ifndef _WIN32
 #include <fcntl.h>
 #include <unistd.h>
-#endif
 
 ZBundle::ZBundle()
 {
@@ -126,7 +124,7 @@ bool ZBundle::GetObjectsToSign(const string& strFolder, jvalue& jvInfo)
 		}
 	}
 	
-	// Autosign: list the files, then read every file's magic on all cores (in order).
+	// Blitz: list the files, then read every file's magic on all cores (in order).
 	vector<string> arrPaths;
 	ZFile::EnumFolder(strFolder.c_str(), true, NULL, [&](bool bFolder, const string& strPath) {
 		if (!bFolder && string::npos == strPath.find(".dSYM") &&
@@ -138,20 +136,11 @@ bool ZBundle::GetObjectsToSign(const string& strFolder, jvalue& jvInfo)
 	vector<char> arrMachO(arrPaths.size(), 0);
 	ParallelFor(arrPaths.size(), [&](size_t i) {
 		uint32_t magic = 0;
-		FILE* fp = NULL;
-#ifdef _WIN32
-		fopen_s(&fp, arrPaths[i].c_str(), "rb");
-		if (fp) {
-			if (1 != fread(&magic, sizeof(magic), 1, fp)) magic = 0;
-			fclose(fp);
-		}
-#else
 		int fd = open(arrPaths[i].c_str(), O_RDONLY);
 		if (fd >= 0) {
 			if (sizeof(magic) != pread(fd, &magic, sizeof(magic), 0)) magic = 0;
 			close(fd);
 		}
-#endif
 		arrMachO[i] = (magic == MH_MAGIC || magic == MH_CIGAM ||
 					   magic == MH_MAGIC_64 || magic == MH_CIGAM_64 ||
 					   magic == FAT_MAGIC || magic == FAT_CIGAM);
@@ -181,11 +170,6 @@ bool ZBundle::GenerateCodeResources(const string& strFolder, jvalue& jvCodeRes)
 	jvalue jvInfo;
 	jvInfo.read_plist_from_file("%s/Info.plist", strFolder.c_str());
 	string strBundleExe = jvInfo["CFBundleExecutable"];
-
-#ifdef _WIN32
-	iconv ic;
-	strBundleExe = ic.U82A(strBundleExe);
-#endif
 
 	setFiles.erase("_CodeSignature/CodeResources");
 	setFiles.erase(strBundleExe);
@@ -226,10 +210,6 @@ bool ZBundle::GenerateCodeResources(const string& strFolder, jvalue& jvCodeRes)
 		string strSHA1Base64 = arrSHA1[idx];
 		string strSHA256Base64 = arrSHA256[idx];
 
-#ifdef _WIN32
-		strKey = ic.A2U8(strKey);
-#endif
-
 		bool bomit1 = false;
 		bool bomit2 = false;
 
@@ -242,7 +222,7 @@ bool ZBundle::GenerateCodeResources(const string& strFolder, jvalue& jvCodeRes)
 			bomit2 = true;
 		}
 
-		// Autosign: look each entry up once, not once per field.
+		// Blitz: look each entry up once, not once per field.
 		bool bOptional = (string::npos != strKey.rfind(".lproj/"));
 		if (!bomit1) {
 			jvalue& jvFile = jvFiles[strKey];
@@ -390,11 +370,6 @@ bool ZBundle::SignNode(jvalue& jvNode)
 		ZLog::ErrorV(">>> Can't get BundleID or BundleExecute or Info.plist SHASum in Info.plist! %s\n", strFolder.c_str());
 		return false;
 	}
-
-#ifdef _WIN32
-	iconv ic;
-	strBundleExe = ic.U82A(strBundleExe);
-#endif
 
 	string strBaseFolder = m_strAppFolder;
 	if ("/" != strFolder) {
@@ -715,11 +690,6 @@ bool ZBundle::ModifyBundleInfo(const string& strBundleId, const string& strBundl
 
 		string strNewDisplayName = strDisplayName;
 
-#ifdef _WIN32
-		iconv ic;
-		strNewDisplayName = ic.A2U8(strDisplayName);
-#endif
-
 		string strOldDisplayName = jvInfo["CFBundleDisplayName"];
 		if (strOldDisplayName.empty()) {
 			strOldDisplayName = jvInfo["CFBundleName"].as_cstr();
@@ -741,11 +711,6 @@ bool ZBundle::ModifyBundleInfo(const string& strBundleId, const string& strBundl
 			jvInfoStrings["CFBundleDisplayName"] = strNewDisplayName;
 			jvInfoStrings.style_write_plist_to_file("%s/zh-Hans.lproj/InfoPlist.strings", m_strAppFolder.c_str());
 		}
-
-#ifdef _WIN32
-		strOldDisplayName = ic.U82A(strOldDisplayName);
-		strNewDisplayName = ic.U82A(strNewDisplayName);
-#endif
 
 		ZLog::PrintV(">>> BundleName: %s -> %s\n", strOldDisplayName.c_str(), strNewDisplayName.c_str());
 	}
@@ -911,11 +876,6 @@ bool ZBundle::SignFolder(ZSignAsset* pSignAsset,
 	}
 
 	string strAppName = jvRoot["name"];
-
-#ifdef _WIN32
-	iconv ic;
-	strAppName = ic.U82A(strAppName);
-#endif
 
 	ZLog::PrintV(">>> Signing: \t%s ...\n", m_strAppFolder.c_str());
 	ZLog::PrintV(">>> AppName: \t%s\n", strAppName.c_str());

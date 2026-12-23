@@ -18,9 +18,7 @@ public:
 				const string& strInfoSHA256, 
 				const string& strCodeResourcesData);
 
-	void PrintInfo();
 	bool IsExecute();
-	bool IsSigned() const;
 	bool InjectDylib(bool bWeakInject, const char* szDylibFile);
 	void RemoveDylibs(const set<string>& setDylibs);
 	uint32_t ReserveCodeSignSpace();
@@ -28,8 +26,6 @@ public:
 
 private:
 	uint32_t	BO(uint32_t uVal);
-	const char* GetFileType(uint32_t uFileType);
-	const char* GetArch(int cpuType, int cpuSubType);
 	bool		BuildCodeSignature(ZSignAsset* pSignAsset, 
 									bool bForce, 
 									const string& strBundleId, 
@@ -58,7 +54,7 @@ public:
 	uint32_t		m_uHeaderSize;
 
 private:
-	// Autosign: per binary, not static, so binaries can be signed on several threads
+	// Blitz: per binary, not static, so binaries can be signed on several threads
 	// (and each architecture of a fat binary keeps its own __TEXT size).
 	uint64_t		m_uExecSegLimit;
 };

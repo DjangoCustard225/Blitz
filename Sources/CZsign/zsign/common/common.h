@@ -13,25 +13,16 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 
-#ifdef _WIN32
-
-#include "common_win32.h"
-
-#else
-
 #include <unistd.h>
 #include <ftw.h>
 #include <dirent.h>
 #include <libgen.h>
-#include <getopt.h>
 #include <sys/mman.h>
 #include <sys/time.h>
 
 #define _fopen64(fp, path, mode) {fp = fopen(path, mode); }
 #define _fseeki64	fseeko
 #define _ftelli64	ftello
-
-#endif
 
 #include <set>
 #include <map>

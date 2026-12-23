@@ -73,8 +73,7 @@ final class LocalServer {
                 let head = String(decoding: buffer[..<split.upperBound], as: UTF8.self)
                 if head.hasPrefix("POST "), let posted {
                     // Wait for the whole body before answering.
-                    let length = head.split(separator: "\r\n").first { $0.lowercased().hasPrefix("content-length:") }
-                        .flatMap { Int($0.drop { $0 != ":" }.dropFirst().trimmingCharacters(in: .whitespaces)) } ?? 0
+                    let length = header("content-length", in: head).flatMap { Int($0) } ?? 0
                     let body = buffer[split.upperBound...]
                     if body.count >= length, length > 0 {
                         answer(connection, head, Data(body), posted)
@@ -93,12 +92,22 @@ final class LocalServer {
         }
     }
 
+    /// The method and path on a request's first line.
+    private static func target(of request: String) -> (method: String, path: String) {
+        let parts = request.prefix { $0 != "\r\n" }.split(separator: " ").map(String.init)
+        return (parts.first ?? "", parts.count > 1 ? parts[1] : "")
+    }
+
+    /// The value of a header, named in lower case.
+    private static func header(_ name: String, in request: String) -> String? {
+        request.split(separator: "\r\n").first { $0.lowercased().hasPrefix(name + ":") }
+            .map { $0.dropFirst(name.count + 1).trimmingCharacters(in: .whitespaces) }
+    }
+
     private static func answer(_ connection: NWConnection, _ head: String, _ body: Data,
                                _ posted: Posted) {
-        let parts = head.prefix { $0 != "\r" && $0 != "\r\n" }.split(separator: " ")
-        let path = parts.count > 1 ? String(parts[1]) : ""
         let reply: String
-        if let location = posted(path, body) {
+        if let location = posted(target(of: head).path, body) {
             // iOS expects a permanent redirect after a Profile Service reply.
             reply = "HTTP/1.1 301 Moved Permanently\r\nLocation: \(location)\r\n"
         } else {
@@ -112,21 +121,17 @@ final class LocalServer {
     private static func respond(_ connection: NWConnection, _ request: String,
                                 _ files: [String: File],
                                 _ sent: @escaping (String) -> Void) {
-        let parts = request.prefix { $0 != "\r" && $0 != "\r\n" }.split(separator: " ")
-        let method = parts.first.map(String.init) ?? ""
-        let path = parts.count > 1 ? String(parts[1]) : ""
+        let (method, path) = target(of: request)
         let file = files[path]
         // iOS resumes an interrupted app download with "Range: bytes=N-".
         var range: (start: UInt64, end: UInt64)?
-        if let file, let header = request.split(separator: "\r\n").first(where: {
-            $0.lowercased().hasPrefix("range:")
-        }) {
-            let spec = header.drop { $0 != "=" }.dropFirst().split(separator: ",").first ?? ""
+        if let file, file.size > 0, let wanted = header("range", in: request) {
+            let spec = wanted.drop { $0 != "=" }.dropFirst().split(separator: ",").first ?? ""
             let bounds = spec.split(separator: "-", omittingEmptySubsequences: false)
             if bounds.count == 2, let start = UInt64(bounds[0].trimmingCharacters(in: .whitespaces)) {
                 let end = UInt64(bounds[1].trimmingCharacters(in: .whitespaces)).map { min($0, file.size - 1) }
                     ?? file.size - 1
-                if start <= end, file.size > 0 { range = (start, end) }
+                if start <= end { range = (start, end) }
             }
         }
         var head: String
@@ -145,9 +150,7 @@ final class LocalServer {
             return
         }
         connection.send(content: Data(head.utf8), completion: .contentProcessed { _ in })
-        let start = range?.start ?? 0
-        let end = (range?.end ?? (file.size > 0 ? file.size - 1 : 0)) + (file.size > 0 ? 1 : 0)
-        sendBody(connection, file, from: start, to: end, path, sent)
+        sendBody(connection, file, from: range?.start ?? 0, to: range.map { $0.end + 1 } ?? file.size, path, sent)
     }
 
     /// A piece of a file, being read on another thread.

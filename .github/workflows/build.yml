@@ -1,0 +1,44 @@
+name: Build
+
+# Builds Blitz.ipa (unsigned) with Xcode and keeps it as an artifact.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - Sources/**
+      - Vendor/**
+      - Resources/**
+      - AppIcon.compiled/**
+      - Info.plist
+      - Package.swift
+      - xtool.yml
+      - build.sh
+      - bundle.py
+      - icon.py
+      - .github/workflows/build.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ipa:
+    # Xcode 26, not 27: iOS gives apps built with a newer SDK its newer look and behaviour.
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          xcodebuild -version
+          ./build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Blitz
+          path: Blitz.ipa
+          if-no-files-found: error

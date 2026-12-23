@@ -3,7 +3,6 @@
 #include "archo.h"
 #include "signing.h"
 
-
 ZArchO::ZArchO()
 {
 	m_uExecSegLimit = 0;
@@ -113,111 +112,6 @@ bool ZArchO::Init(uint8_t* pBase, uint32_t uLength)
 	return true;
 }
 
-const char* ZArchO::GetArch(int cpuType, int cpuSubType)
-{
-	switch (cpuType) {
-	case CPU_TYPE_ARM:
-	{
-		switch (cpuSubType) {
-		case CPU_SUBTYPE_ARM_V6:
-			return "armv6";
-			break;
-		case CPU_SUBTYPE_ARM_V7:
-			return "armv7";
-			break;
-		case CPU_SUBTYPE_ARM_V7S:
-			return "armv7s";
-			break;
-		case CPU_SUBTYPE_ARM_V7K:
-			return "armv7k";
-			break;
-		case CPU_SUBTYPE_ARM_V8:
-			return "armv8";
-			break;
-		}
-	}
-	break;
-	case CPU_TYPE_ARM64:
-	{
-		switch (cpuSubType) {
-		case CPU_SUBTYPE_ARM64_ALL:
-			return "arm64";
-			break;
-		case CPU_SUBTYPE_ARM64_V8:
-			return "arm64v8";
-			break;
-		case 2:
-			return "arm64e";
-			break;
-		}
-	}
-	break;
-	case CPU_TYPE_ARM64_32:
-	{
-		switch (cpuSubType) {
-		case CPU_SUBTYPE_ARM64_ALL:
-			return "arm64_32";
-			break;
-		case CPU_SUBTYPE_ARM64_32_V8:
-			return "arm64e_32";
-			break;
-		}
-	}
-	break;
-	case CPU_TYPE_X86:
-	{
-		return "x86_32";
-	}
-	break;
-	case CPU_TYPE_X86_64:
-	{
-		return "x86_64";
-	}
-	break;
-	}
-	return "unknown";
-}
-
-const char* ZArchO::GetFileType(uint32_t uFileType)
-{
-	switch (uFileType) {
-	case MH_OBJECT:
-		return "MH_OBJECT";
-		break;
-	case MH_EXECUTE:
-		return "MH_EXECUTE";
-		break;
-	case MH_FVMLIB:
-		return "MH_FVMLIB";
-		break;
-	case MH_CORE:
-		return "MH_CORE";
-		break;
-	case MH_PRELOAD:
-		return "MH_PRELOAD";
-		break;
-	case MH_DYLIB:
-		return "MH_DYLIB";
-		break;
-	case MH_DYLINKER:
-		return "MH_DYLINKER";
-		break;
-	case MH_BUNDLE:
-		return "MH_BUNDLE";
-		break;
-	case MH_DYLIB_STUB:
-		return "MH_DYLIB_STUB";
-		break;
-	case MH_DSYM:
-		return "MH_DSYM";
-		break;
-	case MH_KEXT_BUNDLE:
-		return "MH_KEXT_BUNDLE";
-		break;
-	}
-	return "MH_UNKNOWN";
-}
-
 uint32_t ZArchO::BO(uint32_t uValue)
 {
 	return m_bBigEndian ? LE(uValue) : uValue;
@@ -229,99 +123,6 @@ bool ZArchO::IsExecute()
 		return (MH_EXECUTE == BO(m_pHeader->filetype));
 	}
 	return false;
-}
-
-bool ZArchO::IsSigned() const 
-{
-	if (NULL == m_pSignBase || m_uSignLength <= 0) {
-		ZLog::PrintV("File is not signed.\n");
-		return false;
-	}
-	
-	ZLog::PrintV("File is signed.\n");
-	return true;
-}
-
-void ZArchO::PrintInfo()
-{
-	if (NULL == m_pHeader) {
-		return;
-	}
-
-	ZLog::Print("------------------------------------------------------------------\n");
-	ZLog::Print(">>> MachO Info: \n");
-	ZLog::PrintV("\tFileType: \t%s\n", GetFileType(BO(m_pHeader->filetype)));
-	ZLog::PrintV("\tTotalSize: \t%u (%s)\n", m_uLength, ZUtil::FormatSize(m_uLength).c_str());
-	ZLog::PrintV("\tPlatform: \t%u\n", m_b64Bit ? 64 : 32);
-	ZLog::PrintV("\tCPUArch: \t%s\n", GetArch(BO(m_pHeader->cputype), BO(m_pHeader->cpusubtype)));
-	ZLog::PrintV("\tCPUType: \t0x%x\n", BO(m_pHeader->cputype));
-	ZLog::PrintV("\tCPUSubType: \t0x%x\n", BO(m_pHeader->cpusubtype));
-	ZLog::PrintV("\tBigEndian: \t%d\n", m_bBigEndian);
-	ZLog::PrintV("\tEncrypted: \t%d\n", m_bEncrypted);
-	ZLog::PrintV("\tCommandCount: \t%d\n", BO(m_pHeader->ncmds));
-	ZLog::PrintV("\tCodeLength: \t%d (%s)\n", m_uCodeLength, ZUtil::FormatSize(m_uCodeLength).c_str());
-	ZLog::PrintV("\tSignLength: \t%d (%s)\n", m_uSignLength, ZUtil::FormatSize(m_uSignLength).c_str());
-	ZLog::PrintV("\tSpareLength: \t%d (%s)\n", m_uLength - m_uCodeLength - m_uSignLength, ZUtil::FormatSize(m_uLength - m_uCodeLength - m_uSignLength).c_str());
-
-	uint8_t* pLoadCommand = m_pBase + m_uHeaderSize;
-	for (uint32_t i = 0; i < BO(m_pHeader->ncmds); i++) {
-		load_command* plc = (load_command*)pLoadCommand;
-		if (LC_VERSION_MIN_IPHONEOS == BO(plc->cmd)) {
-			ZLog::PrintV("\tMIN_IPHONEOS: \t0x%x\n", *((uint32_t*)(pLoadCommand + sizeof(load_command))));
-		} else if (LC_RPATH == BO(plc->cmd)) {
-			ZLog::PrintV("\tLC_RPATH: \t%s\n", (char*)(pLoadCommand + sizeof(load_command) + 4));
-		}
-		pLoadCommand += BO(plc->cmdsize);
-	}
-
-	bool bHasWeakDylib = false;
-	ZLog::PrintV("\tLC_LOAD_DYLIB: \n");
-	pLoadCommand = m_pBase + m_uHeaderSize;
-	for (uint32_t i = 0; i < BO(m_pHeader->ncmds); i++) {
-		load_command* plc = (load_command*)pLoadCommand;
-		if (LC_LOAD_DYLIB == BO(plc->cmd)) {
-			dylib_command* dlc = (dylib_command*)pLoadCommand;
-			const char* szDylib = (const char*)(pLoadCommand + BO(dlc->dylib.name.offset));
-			ZLog::PrintV("\t\t\t%s\n", szDylib);
-		} else if (LC_LOAD_WEAK_DYLIB == BO(plc->cmd)) {
-			bHasWeakDylib = true;
-		}
-		pLoadCommand += BO(plc->cmdsize);
-	}
-
-	if (bHasWeakDylib) {
-		ZLog::PrintV("\tLC_LOAD_WEAK_DYLIB: \n");
-		pLoadCommand = m_pBase + m_uHeaderSize;
-		for (uint32_t i = 0; i < BO(m_pHeader->ncmds); i++) {
-			load_command* plc = (load_command*)pLoadCommand;
-			if (LC_LOAD_WEAK_DYLIB == BO(plc->cmd)) {
-				dylib_command* dlc = (dylib_command*)pLoadCommand;
-				const char* szDylib = (const char*)(pLoadCommand + BO(dlc->dylib.name.offset));
-				ZLog::PrintV("\t\t\t%s (weak)\n", szDylib);
-			}
-			pLoadCommand += BO(plc->cmdsize);
-		}
-	}
-
-	if (!m_strInfoPlist.empty()) {
-		ZLog::Print("\n>>> Embedded Info.plist: \n");
-		ZLog::PrintV("\tlength: \t%lu\n", m_strInfoPlist.size());
-
-		string strInfoPlist = m_strInfoPlist;
-		ZUtil::StringReplace(strInfoPlist, "\n", "\n\t\t\t");
-		ZLog::PrintV("\tcontent: \t%s\n", strInfoPlist.c_str());
-
-		ZSHA::PrintData1("\tSHA-1:  \t", m_strInfoPlist);
-		ZSHA::PrintData256("\tSHA-256:\t", m_strInfoPlist);
-	}
-
-	if (NULL == m_pSignBase || m_uSignLength <= 0) {
-		ZLog::Warn(">>> Can't find CodeSignature segment!\n");
-	} else {
-		ZSign::ParseCodeSignature(m_pSignBase);
-	}
-
-	ZLog::Print("------------------------------------------------------------------\n");
 }
 
 bool ZArchO::BuildCodeSignature(ZSignAsset* pSignAsset, 
@@ -547,18 +348,6 @@ bool ZArchO::BuildCodeSignature(ZSignAsset* pSignAsset,
 	strOutput += strAltnateCodeDirectorySlot;
 	strOutput += strCMSSignatureSlot;
 
-	if (ZLog::IsDebug()) {
-		ZFile::WriteFile("./.zsign_debug/Requirements.slot.new", strRequirementsSlot);
-		ZFile::WriteFile("./.zsign_debug/Entitlements.slot.new", strEntitlementsSlot);
-		ZFile::WriteFile("./.zsign_debug/Entitlements.der.slot.new", strDerEntitlementsSlot);
-		ZFile::WriteFile("./.zsign_debug/Entitlements.plist.new", strEntitlementsSlot.data() + 8, strEntitlementsSlot.size() - 8);
-		ZFile::WriteFile("./.zsign_debug/CodeDirectory_SHA1.slot.new", strCodeDirectorySlot);
-		ZFile::WriteFile("./.zsign_debug/CodeDirectory_SHA256.slot.new", strAltnateCodeDirectorySlot);
-		ZFile::WriteFile("./.zsign_debug/CMSSignature.slot.new", strCMSSignatureSlot);
-		ZFile::WriteFile("./.zsign_debug/CMSSignature.der.new", strCMSSignatureSlot.data() + 8, strCMSSignatureSlot.size() - 8);
-		ZFile::WriteFile("./.zsign_debug/CodeSignature.blob.new", strOutput);
-	}
-
 	return true;
 }
 
@@ -602,7 +391,7 @@ bool ZArchO::Sign(ZSignAsset* pSignAsset,
 	return true;
 }
 
-// Autosign: the header changes alone, so ZMachO can grow the file in place rather than copy it.
+// Blitz: the header changes alone, so ZMachO can grow the file in place rather than copy it.
 uint32_t ZArchO::ReserveCodeSignSpace()
 {
 	uint32_t uNewLength = m_uCodeLength + ZUtil::ByteAlign(((m_uCodeLength / 4096) + 1) * (20 + 32), 4096) + 32768; //32K Should Be Enough

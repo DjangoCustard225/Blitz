@@ -32,7 +32,6 @@ private:
 						string& strCMSOutput);
 
 	bool GetCertSubjectCN(void* cert, string& strSubjectCN);
-	bool GetCertSubjectCN(const string& strCertData, string& strSubjectCN);
 
 public:
 	static bool		CMSError();
@@ -40,11 +39,7 @@ public:
 	// matches uIssuerHash, or NULL. Shared by signing and certificate check.
 	static const char*	WWDRIntermediatePEM(unsigned long uIssuerHash);
 	static void*	GenerateASN1Type(const string& value);
-	static bool		GetCertInfo(void* pcert, jvalue& jvCertInfo);
-	static bool		GetCMSInfo(uint8_t* pCMSData, uint32_t uCMSLength, jvalue& jvOutput);
 	static bool		GetCMSContent(const string& strCMSDataInput, string& strContentOutput);
-	static void		ParseCertSubject(const string& strSubject, jvalue& jvSubject);
-	static string	ASN1_TIMEtoString(const void* time);
 
 public:
 	bool	m_bAdhoc;
