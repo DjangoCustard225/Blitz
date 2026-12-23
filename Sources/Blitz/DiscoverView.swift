@@ -1,27 +1,6 @@
 import ImageIO
 import SwiftUI
 
-/// How Discover lays out its apps.
-private enum DiscoverLayout: String, CaseIterable {
-    case list, compact, previews
-
-    var title: String {
-        switch self {
-        case .list: "List"
-        case .compact: "Compact"
-        case .previews: "Previews"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .list: "list.bullet"
-        case .compact: "text.justify"
-        case .previews: "rectangle.stack"
-        }
-    }
-}
-
 struct DiscoverView: View {
     let catalog: Catalog
     let downloader: Downloader
@@ -29,8 +8,6 @@ struct DiscoverView: View {
     let install: (URL) -> Void
 
     @Environment(\.sharedFiles) private var sharedFiles
-    @AppStorage("discover.layout") private var layout = DiscoverLayout.list
-    @AppStorage("discover.grouped") private var grouped = false
     @State private var search = ""
     @State private var editing = false
     @State private var needsKeys = false
@@ -40,7 +17,6 @@ struct DiscoverView: View {
         let source: Catalog.Source
         let apps: [RepoApp]
         var id: String { source.id }
-        var name: String { source.name }
     }
 
     private func matches(_ app: RepoApp) -> Bool {
@@ -82,13 +58,6 @@ struct DiscoverView: View {
                 }
                 .refreshable { await catalog.refresh() }
                 .toolbar {
-                    Menu("View", systemImage: layout.symbol) {
-                        Picker("Layout", selection: $layout) {
-                            ForEach(DiscoverLayout.allCases, id: \.self) { Label($0.title, systemImage: $0.symbol) }
-                        }
-                        .pickerStyle(.inline)
-                        Toggle("Group by Source", systemImage: "folder", isOn: $grouped)
-                    }
                     Button("Sources", systemImage: "link") { editing = true }
                 }
                 .sheet(isPresented: $editing) { SourcesView(catalog: catalog) }
@@ -111,7 +80,7 @@ struct DiscoverView: View {
 
     private var nothingFound: Bool { shown.isEmpty && !search.isEmpty }
 
-    /// Rows, with screenshots under each one in the Previews layout.
+    /// Rows, each with its screenshots underneath.
     private var list: some View {
         List {
             if nothingFound {
@@ -119,19 +88,12 @@ struct DiscoverView: View {
                     .listRowSeparator(.hidden)
             }
             if loading {
-                ForEach(0..<(layout == .compact ? 14 : 8), id: \.self) { _ in PlaceholderRow(iconSize: iconSize) }
+                ForEach(0..<8, id: \.self) { _ in PlaceholderRow() }
                     .listRowSeparator(.hidden)
             }
-            if grouped {
-                ForEach(shown) { source in
-                    Section(source.name) { rows(source) }
-                }
-            } else {
-                ForEach(shown, content: rows)
-            }
+            ForEach(shown, content: rows)
         }
         .listStyle(.plain)
-        .environment(\.defaultMinListRowHeight, 0)
         .animation(.easeOut(duration: 0.3), value: loading)
     }
 
@@ -145,10 +107,9 @@ struct DiscoverView: View {
     private func item(_ app: RepoApp) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             row(app)
-            if layout == .previews, !app.screenshots.isEmpty { previews(app) }
+            if !app.screenshots.isEmpty { previews(app) }
         }
         .modifier(Opens { selected = app })
-        .listRowInsets(.vertical, layout == .compact ? 6 : nil)
         .transition(.opacity)
     }
 
@@ -191,29 +152,23 @@ struct DiscoverView: View {
         .padding(.vertical, 6)
     }
 
-    private var iconSize: CGFloat { layout == .compact ? 40 : 64 }
-
-    /// Like an App Store search result, or a single line of details in the Compact layout.
+    /// Like an App Store search result.
     private func row(_ app: RepoApp) -> some View {
-        let compact = layout == .compact
-        return HStack(spacing: 12) {
-            AppIcon(url: app.icon, size: iconSize)
-            VStack(alignment: .leading, spacing: compact ? 0 : 2) {
-                Text(app.name).font(compact ? .subheadline.weight(.medium) : .body.weight(.medium)).lineLimit(1)
+        HStack(spacing: 12) {
+            AppIcon(url: app.icon, size: 64)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(app.name).font(.body.weight(.medium)).lineLimit(1)
                 if let line = app.subtitle ?? app.developer {
-                    Text(line)
-                        .font(compact ? .caption : .subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(compact ? 1 : 2)
+                    Text(line).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                 }
-                if let category = app.category, !compact {
+                if let category = app.category {
                     Text(category.capitalized).font(.caption).foregroundStyle(.tertiary)
                 }
             }
             Spacer(minLength: 8)
             getButton(app)
         }
-        .padding(.vertical, compact ? 0 : 6)
+        .padding(.vertical, 6)
     }
 
     private func getButton(_ app: RepoApp, prominent: Bool = false) -> some View {
@@ -308,15 +263,13 @@ private struct Pulsing: ViewModifier {
 }
 
 private struct PlaceholderRow: View {
-    let iconSize: CGFloat
-
     var body: some View {
         HStack(spacing: 12) {
-            RoundedRectangle(cornerRadius: iconSize * 0.225, style: .continuous).frame(width: iconSize, height: iconSize)
+            RoundedRectangle(cornerRadius: 64 * 0.225, style: .continuous).frame(width: 64, height: 64)
             VStack(alignment: .leading, spacing: 8) {
                 Capsule().frame(width: 140, height: 12)
                 Capsule().frame(width: 200, height: 10)
-                if iconSize > 40 { Capsule().frame(width: 70, height: 8) }
+                Capsule().frame(width: 70, height: 8)
             }
             Spacer(minLength: 8)
             Capsule().frame(width: 74, height: 30)
