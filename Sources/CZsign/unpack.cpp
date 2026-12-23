@@ -1,5 +1,6 @@
 // Unpacks an IPA on every core, straight into what signing needs: files zsign reads or rewrites
 // go to disk, everything else is only hashed (see vfs.h).
+#define OPENSSL_SUPPRESS_DEPRECATED // the SHA1_ and SHA256_ calls still work and are simpler than EVP
 #include "CZsign.h"
 #include "archive.h"
 #include "parallel.h"
