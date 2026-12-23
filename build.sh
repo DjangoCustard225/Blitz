@@ -27,7 +27,8 @@ let package = Package(
 )
 END
     build() {
-        xcrun swift build --package-path "$work/app" -c release --triple arm64-apple-ios26.0 \
+        # Not "xcrun swift", which would point the linker at the macOS SDK.
+        "$(xcrun --find swift)" build --package-path "$work/app" -c release --triple arm64-apple-ios26.0 \
             --sdk "$(xcrun --sdk iphoneos --show-sdk-path)" "$@"
     }
     build
