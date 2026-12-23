@@ -17,7 +17,7 @@ Blitz signs IPA files and installs them, all on your iPhone. After you install B
 - **Signs on the iPhone.** Most apps take a few seconds.
 - **Installs from the app,** with the standard iOS install prompt.
 - **Share to Blitz.** Share an IPA from Files or another app, and Blitz signs and installs it.
-- **Discover.** Browse the AltStore and Feather sources you add, as a list, with screenshots or as a grid. It starts empty: paste a link to add a source, or import a list you exported.
+- **Discover.** Browse the AltStore and Feather sources you add, as a list, a compact list or with screenshots. It starts empty: paste a link to add a source, or import a list you exported.
 - **App extensions.** Keep or remove them for each app.
 - **Guided setup** on first launch.
 
@@ -27,7 +27,7 @@ Blitz signs IPA files and installs them, all on your iPhone. After you install B
 - iOS 26 or later, on an iPhone XS or newer.
 - Another way to install Blitz the first time: AltStore, SideStore, Feather, or a computer.
 
-Blitz 0.1 has only been tested on an iPhone 16 with iOS 27.
+Blitz 0.2 has only been tested on an iPhone 16 with iOS 27.
 
 ## Install
 

@@ -3,21 +3,21 @@ import SwiftUI
 
 /// How Discover lays out its apps.
 private enum DiscoverLayout: String, CaseIterable {
-    case list, previews, grid
+    case list, compact, previews
 
     var title: String {
         switch self {
         case .list: "List"
+        case .compact: "Compact"
         case .previews: "Previews"
-        case .grid: "Grid"
         }
     }
 
     var symbol: String {
         switch self {
         case .list: "list.bullet"
+        case .compact: "text.justify"
         case .previews: "rectangle.stack"
-        case .grid: "square.grid.3x3"
         }
     }
 }
@@ -57,57 +57,55 @@ struct DiscoverView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                if layout == .grid { grid } else { list }
-            }
-            .scrollDisabled(loading)
-            .scrollDismissesKeyboard(.immediately)
-            .overlay {
-                if catalog.sources.isEmpty {
-                    ContentUnavailableView {
-                        Label("No Sources", systemImage: "sparkle.magnifyingglass")
-                    } description: {
-                        Text("Add an AltStore or Feather source to browse its apps.")
-                    } actions: {
-                        Button("Add Source") { editing = true }
-                            .buttonStyle(.glassProminent)
+            list
+                .scrollDisabled(loading)
+                .scrollDismissesKeyboard(.immediately)
+                .overlay {
+                    if catalog.sources.isEmpty {
+                        ContentUnavailableView {
+                            Label("No Sources", systemImage: "sparkle.magnifyingglass")
+                        } description: {
+                            Text("Add an AltStore or Feather source to browse its apps.")
+                        } actions: {
+                            Button("Add Source") { editing = true }
+                                .buttonStyle(.glassProminent)
+                        }
                     }
                 }
-            }
-            .navigationTitle("Discover")
-            // Hidden until the list is pulled down, as in Mail. A pinned bar makes
-            // iOS open the screen with the large title collapsed.
-            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .automatic),
-                        prompt: "Apps and developers")
-            .navigationDestination(item: $selected) { app in
-                AppDetail(app: app) { getButton(app, prominent: true) }
-            }
-            .refreshable { await catalog.refresh() }
-            .toolbar {
-                Menu("View", systemImage: layout.symbol) {
-                    Picker("Layout", selection: $layout) {
-                        ForEach(DiscoverLayout.allCases, id: \.self) { Label($0.title, systemImage: $0.symbol) }
-                    }
-                    .pickerStyle(.inline)
-                    Toggle("Group by Source", systemImage: "folder", isOn: $grouped)
+                .navigationTitle("Discover")
+                // Hidden until the list is pulled down, as in Mail. A pinned bar makes
+                // iOS open the screen with the large title collapsed.
+                .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .automatic),
+                            prompt: "Apps and developers")
+                .navigationDestination(item: $selected) { app in
+                    AppDetail(app: app) { getButton(app, prominent: true) }
                 }
-                Button("Sources", systemImage: "link") { editing = true }
-            }
-            .sheet(isPresented: $editing) { SourcesView(catalog: catalog) }
-            .onChange(of: sharedFiles) {
-                editing = false
-                needsKeys = false
-            }
-            .task { await catalog.refresh() }
-            .alert("Set Up Signing First", isPresented: $needsKeys) {
-            } message: {
-                Text("Import your signing keys under Settings → Signing.")
-            }
-            .alert("Download Failed", isPresented: Binding(
-                get: { downloader.error != nil }, set: { if !$0 { downloader.error = nil } })) {
-            } message: {
-                Text(downloader.error ?? "")
-            }
+                .refreshable { await catalog.refresh() }
+                .toolbar {
+                    Menu("View", systemImage: layout.symbol) {
+                        Picker("Layout", selection: $layout) {
+                            ForEach(DiscoverLayout.allCases, id: \.self) { Label($0.title, systemImage: $0.symbol) }
+                        }
+                        .pickerStyle(.inline)
+                        Toggle("Group by Source", systemImage: "folder", isOn: $grouped)
+                    }
+                    Button("Sources", systemImage: "link") { editing = true }
+                }
+                .sheet(isPresented: $editing) { SourcesView(catalog: catalog) }
+                .onChange(of: sharedFiles) {
+                    editing = false
+                    needsKeys = false
+                }
+                .task { await catalog.refresh() }
+                .alert("Set Up Signing First", isPresented: $needsKeys) {
+                } message: {
+                    Text("Import your signing keys under Settings → Signing.")
+                }
+                .alert("Download Failed", isPresented: Binding(
+                    get: { downloader.error != nil }, set: { if !$0 { downloader.error = nil } })) {
+                } message: {
+                    Text(downloader.error ?? "")
+                }
         }
     }
 
@@ -121,74 +119,37 @@ struct DiscoverView: View {
                     .listRowSeparator(.hidden)
             }
             if loading {
-                ForEach(0..<8, id: \.self) { _ in PlaceholderRow() }
+                ForEach(0..<(layout == .compact ? 14 : 8), id: \.self) { _ in PlaceholderRow(iconSize: iconSize) }
                     .listRowSeparator(.hidden)
             }
-            ForEach(shown) { item in
-                if grouped {
-                    Section(item.name) { rows(item) }
-                } else {
-                    rows(item)
+            if grouped {
+                ForEach(shown) { source in
+                    Section(source.name) { rows(source) }
                 }
+            } else {
+                ForEach(shown, content: rows)
             }
         }
         .listStyle(.plain)
+        .environment(\.defaultMinListRowHeight, 0)
         .animation(.easeOut(duration: 0.3), value: loading)
     }
 
-    @ViewBuilder private func rows(_ item: Shown) -> some View {
-        if let error = item.source.error {
-            errorRow(item.source, error)
+    @ViewBuilder private func rows(_ source: Shown) -> some View {
+        if let error = source.source.error {
+            errorRow(source.source, error)
         }
-        ForEach(item.apps) { app in
-            VStack(alignment: .leading, spacing: 8) {
-                row(app)
-                if layout == .previews, !app.screenshots.isEmpty { previews(app) }
-            }
-            .modifier(Opens { selected = app })
-            .transition(.opacity)
-        }
+        ForEach(source.apps, content: item)
     }
 
-    /// Icons, as on the Home Screen.
-    private var grid: some View {
-        ScrollView {
-            if nothingFound { ContentUnavailableView.search(text: search) }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 12, alignment: .top)], spacing: 20) {
-                if loading {
-                    ForEach(0..<12, id: \.self) { _ in PlaceholderTile() }
-                }
-                ForEach(shown) { item in
-                    // A heading or an error needs the full width, which in a grid only headers get.
-                    Section {
-                        ForEach(item.apps) { app in
-                            tile(app).modifier(Opens { selected = app })
-                        }
-                    } header: {
-                        if grouped {
-                            Text(item.name)
-                                .font(.title3.bold())
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        if let error = item.source.error { errorRow(item.source, error) }
-                    }
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .animation(.easeOut(duration: 0.3), value: loading)
+    private func item(_ app: RepoApp) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            row(app)
+            if layout == .previews, !app.screenshots.isEmpty { previews(app) }
         }
-    }
-
-    private func tile(_ app: RepoApp) -> some View {
-        VStack(spacing: 8) {
-            AppIcon(url: app.icon, size: 72)
-            Text(app.name)
-                .font(.footnote.weight(.medium))
-                .lineLimit(1)
-            getButton(app)
-        }
-        .frame(maxWidth: .infinity)
+        .modifier(Opens { selected = app })
+        .listRowInsets(.vertical, layout == .compact ? 6 : nil)
+        .transition(.opacity)
     }
 
     /// The first three screenshots, as in App Store search results.
@@ -230,23 +191,29 @@ struct DiscoverView: View {
         .padding(.vertical, 6)
     }
 
-    /// Like an App Store search result.
+    private var iconSize: CGFloat { layout == .compact ? 40 : 64 }
+
+    /// Like an App Store search result, or a single line of details in the Compact layout.
     private func row(_ app: RepoApp) -> some View {
-        HStack(spacing: 12) {
-            AppIcon(url: app.icon, size: 64)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(app.name).font(.body.weight(.medium)).lineLimit(1)
+        let compact = layout == .compact
+        return HStack(spacing: 12) {
+            AppIcon(url: app.icon, size: iconSize)
+            VStack(alignment: .leading, spacing: compact ? 0 : 2) {
+                Text(app.name).font(compact ? .subheadline.weight(.medium) : .body.weight(.medium)).lineLimit(1)
                 if let line = app.subtitle ?? app.developer {
-                    Text(line).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                    Text(line)
+                        .font(compact ? .caption : .subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(compact ? 1 : 2)
                 }
-                if let category = app.category {
+                if let category = app.category, !compact {
                     Text(category.capitalized).font(.caption).foregroundStyle(.tertiary)
                 }
             }
             Spacer(minLength: 8)
             getButton(app)
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, compact ? 0 : 6)
     }
 
     private func getButton(_ app: RepoApp, prominent: Bool = false) -> some View {
@@ -278,7 +245,7 @@ private struct DownloadButton: View {
     }
 }
 
-/// Makes a whole row or tile open its app's page. (A Button would also swallow the Get button.)
+/// Makes a whole row open its app's page. (A Button would also swallow the Get button.)
 private struct Opens: ViewModifier {
     let open: () -> Void
 
@@ -340,25 +307,16 @@ private struct Pulsing: ViewModifier {
     }
 }
 
-private struct PlaceholderTile: View {
-    var body: some View {
-        VStack(spacing: 12) {
-            RoundedRectangle(cornerRadius: 72 * 0.225, style: .continuous).frame(width: 72, height: 72)
-            Capsule().frame(width: 64, height: 10)
-            Capsule().frame(width: 74, height: 30)
-        }
-        .modifier(Pulsing())
-    }
-}
-
 private struct PlaceholderRow: View {
+    let iconSize: CGFloat
+
     var body: some View {
         HStack(spacing: 12) {
-            RoundedRectangle(cornerRadius: 64 * 0.225, style: .continuous).frame(width: 64, height: 64)
+            RoundedRectangle(cornerRadius: iconSize * 0.225, style: .continuous).frame(width: iconSize, height: iconSize)
             VStack(alignment: .leading, spacing: 8) {
                 Capsule().frame(width: 140, height: 12)
                 Capsule().frame(width: 200, height: 10)
-                Capsule().frame(width: 70, height: 8)
+                if iconSize > 40 { Capsule().frame(width: 70, height: 8) }
             }
             Spacer(minLength: 8)
             Capsule().frame(width: 74, height: 30)
