@@ -36,7 +36,6 @@ struct RepoApp: Decodable, Identifiable, Hashable {
     let minOS: String?
     let category: String?
     let bundleID: String?
-    let tint: String?
     let permissions: [Permission]
     let releases: [Release]
 
@@ -56,7 +55,7 @@ struct RepoApp: Decodable, Identifiable, Hashable {
         case name, bundleIdentifier, developerName, subtitle, localizedDescription
         case iconURL, version, size, downloadURL, versions
         case screenshots, screenshotURLs, versionDescription, versionDate, minOSVersion
-        case category, tintColor, appPermissions, permissions
+        case category, appPermissions, permissions
     }
 
     private struct Version: Decodable {
@@ -131,7 +130,6 @@ struct RepoApp: Decodable, Identifiable, Hashable {
         updated = latest?.date ?? text(.versionDate)
         minOS = latest?.minOSVersion ?? text(.minOSVersion)
         category = text(.category)
-        tint = text(.tintColor)
         releases = all.compactMap { v in
             (v.marketingVersion ?? v.version).map { Release(version: $0, date: v.date, notes: v.localizedDescription) }
         }

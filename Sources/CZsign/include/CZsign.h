@@ -23,11 +23,11 @@ void czsign_unpack_phases(double *folders, double *files);
 /// buffer the caller must free(), or a negative number.
 long czsign_read_app_file(const char *ipa, const char *name, void **out);
 
-/// Sign the app unpacked from `ipa` into `folder`. With `plan`, the signed IPA is described
-/// rather than written (*plan is set; read it with czsign_plan_read, and keep `folder` and
-/// `ipa` until czsign_plan_free); if that is impossible, or without `plan`, it is written to
-/// `output`. Files signing left alone come straight from `ipa`. Returns 0 on success and
-/// reports how long signing and packing took.
+/// Sign the app unpacked from `ipa` into `folder`. The signed IPA is described rather than
+/// written: *plan is set (read it with czsign_plan_read, and keep `folder` and `ipa` until
+/// czsign_plan_free). If that is impossible, *plan is null and it is written to `output`.
+/// Files signing left alone come straight from `ipa`. Returns 0 on success and reports how
+/// long signing and packing took.
 ///
 /// `profiles` holds one profile per bundle: the app's first, then one for each extension when
 /// `keep_extensions` is set (otherwise extensions are removed).
@@ -45,7 +45,6 @@ int czsign_list_extensions(const char *ipa, char **out);
 uint64_t czsign_plan_size(const void *plan);
 int64_t czsign_plan_read(const void *plan, uint64_t offset, void *buffer, size_t length);
 void czsign_plan_free(void *plan);
-
 
 /// A fresh TLS identity for the local install server: `p12` holds the server's certificate and
 /// key, `ca` the DER of the certificate to trust. All outputs are malloc'd.

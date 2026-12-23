@@ -13,7 +13,6 @@ struct Onboarding: View {
         case welcome, certificate, apiKey, device, finish
     }
 
-    @Environment(\.scenePhase) private var scenePhase
     @State private var step = Step.welcome
     @State private var forward = true
     @State private var model = SetupModel()
@@ -58,10 +57,7 @@ struct Onboarding: View {
         .fileImporter(isPresented: $picking, allowedContentTypes: [UTType(filenameExtension: "p8") ?? .data, .data]) {
             model.readKey($0)
         }
-        .task { await check.checkTrust() }
-        .onChange(of: scenePhase) {
-            if scenePhase == .active { Task { await check.checkTrust() } }
-        }
+        .checksTrust(check)
         .sensoryFeedback(.success, trigger: check.trusted) { _, new in new == true }
         .sensoryFeedback(.selection, trigger: step)
     }
@@ -118,8 +114,8 @@ struct Onboarding: View {
             .controlSize(.large)
             .disabled(!primaryEnabled || model.busy)
 
-            if let secondary = secondaryTitle {
-                Button(secondary, action: secondaryAction)
+            if canDownloadAgain {
+                Button("Download Again", action: installer.downloadCertificate)
                     .font(.subheadline.weight(.medium))
                     .disabled(model.busy)
             }
@@ -152,7 +148,7 @@ struct Onboarding: View {
 
     private var welcome: some View {
         VStack(spacing: 18) {
-            Image(uiImage: UIImage(named: "AppIcon") ?? UIImage())
+            Image(uiImage: UIImage(named: "app-icon") ?? UIImage())
                 .resizable()
                 .frame(width: 88, height: 88)
                 .clipShape(.rect(cornerRadius: 88 * 0.225, style: .continuous))
@@ -369,19 +365,13 @@ struct Onboarding: View {
 
     private var primaryEnabled: Bool {
         switch step {
-        case .welcome, .certificate: true
+        case .welcome, .certificate, .finish: true
         case .apiKey: model.hasAPIKey
         case .device: model.hasUDID
-        case .finish: true
         }
     }
 
-    private var secondaryTitle: String? {
-        switch step {
-        case .certificate: downloaded && check.trusted != true ? "Download Again" : nil
-        default: nil
-        }
-    }
+    private var canDownloadAgain: Bool { step == .certificate && downloaded && check.trusted != true }
 
     private func primaryAction() {
         switch step {
@@ -411,10 +401,6 @@ struct Onboarding: View {
                 }
             }
         }
-    }
-
-    private func secondaryAction() {
-        if step == .certificate { installer.downloadCertificate() }
     }
 
     // MARK: Pieces

@@ -6,8 +6,6 @@ struct SettingsView: View {
     let installer: Installer
     let check: DeviceCheck
 
-    @Environment(\.scenePhase) private var scenePhase
-
     var body: some View {
         NavigationStack {
             Form {
@@ -38,10 +36,7 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("Settings")
-            .task { await check.checkTrust() }
-            .onChange(of: scenePhase) {
-                if scenePhase == .active { Task { await check.checkTrust() } }
-            }
+            .checksTrust(check)
         }
     }
 
@@ -62,7 +57,6 @@ struct SettingsView: View {
 private struct CertificatePage: View {
     let installer: Installer
     let check: DeviceCheck
-    @Environment(\.scenePhase) private var scenePhase
     @State private var certificate: LocalCertificate?
     @State private var showSteps = false
 
@@ -102,13 +96,8 @@ private struct CertificatePage: View {
         .navigationTitle("Certificate")
         .navigationBarTitleDisplayMode(.inline)
         .animation(.default, value: check.trusted)
-        .task {
-            certificate = try? LocalCertificate.current(host: Installer.host)
-            await check.checkTrust()
-        }
-        .onChange(of: scenePhase) {
-            if scenePhase == .active { Task { await check.checkTrust() } }
-        }
+        .task { certificate = try? LocalCertificate.current(host: Installer.host) }
+        .checksTrust(check)
         .onChange(of: check.trusted) { if trusted { showSteps = false } }
     }
 
@@ -201,7 +190,7 @@ private struct SigningPage: View {
                         .confirmationDialog("Remove signing keys from this iPhone?", isPresented: $confirmRemove,
                                             titleVisibility: .visible) {
                             Button("Remove Keys", role: .destructive) {
-                                SigningKeys.delete()
+                                SigningKeys.stored.delete()
                                 ProfileCache.clear()
                                 self.keys = nil
                             }

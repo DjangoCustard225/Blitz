@@ -1,5 +1,5 @@
 #pragma once
-// Autosign: files unpacked only as hashes. The unpacker records resource files (anything
+// Blitz: files unpacked only as hashes. The unpacker records resource files (anything
 // zsign never reads, only hashes for CodeResources) here instead of writing them to disk.
 // zsign's file helpers consult it: folder listings include them, hashing returns the stored
 // hashes, deleting a folder or writing a real file over one drops the entry, and the packer

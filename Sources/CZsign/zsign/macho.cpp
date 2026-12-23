@@ -29,12 +29,6 @@ bool ZMachO::InitV(const char* szPath, ...)
 	return Init(szFile);
 }
 
-bool ZMachO::Free()
-{
-	FreeArchOes();
-	return CloseFile();
-}
-
 bool ZMachO::NewArchO(uint8_t* pBase, uint32_t uLength)
 {
 	ZArchO* archo = new ZArchO();
@@ -104,23 +98,6 @@ bool ZMachO::CloseFile()
 	return true;
 }
 
-void ZMachO::PrintInfo()
-{
-	for (size_t i = 0; i < m_arrArchOes.size(); i++) {
-		ZArchO* archo = m_arrArchOes[i];
-		archo->PrintInfo();
-	}
-}
-
-bool ZMachO::CheckSignature() const
-{
-	return std::all_of(m_arrArchOes.cbegin(), m_arrArchOes.cend(), 
-		[](ZArchO const * archo) {
-			return archo->IsSigned();
-		}
-	);
-}
-
 bool ZMachO::Sign(ZSignAsset* pSignAsset, bool bForce, string strBundleId, string strInfoSHA1, string strInfoSHA256, const string& strCodeResourcesData)
 {
 	if (NULL == m_pBase || m_arrArchOes.empty()) {
@@ -165,8 +142,7 @@ bool ZMachO::ReallocCodeSignSpace()
 {
 	ZLog::Warn(">>> Realloc CodeSignature space... \n");
 
-#ifndef _WIN32
-	// Autosign: with one architecture the signature is last, so extend the file (with zeros)
+	// Blitz: with one architecture the signature is last, so extend the file (with zeros)
 	// where it is. Copying a big binary to make room took longer than signing it.
 	if (1 == m_arrArchOes.size() && m_arrArchOes[0]->m_pBase == m_pBase) {
 		uint32_t uNewLength = m_arrArchOes[0]->ReserveCodeSignSpace();
@@ -177,7 +153,6 @@ bool ZMachO::ReallocCodeSignSpace()
 		CloseFile();
 		return 0 == truncate(m_strFile.c_str(), uNewLength) && OpenFile(m_strFile.c_str());
 	}
-#endif
 
 	vector<uint32_t> arrMachOesSizes;
 	for (size_t i = 0; i < m_arrArchOes.size(); i++) {

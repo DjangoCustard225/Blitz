@@ -4,8 +4,6 @@
 class ZSign
 {
 public:
-	
-	static bool SlotGetCodeSlotsData(uint8_t* pSlotBase, uint8_t*& pCodeSlots, uint32_t& uCodeSlotsLength);
 	static bool SlotBuildEntitlements(const string& strEntitlements, string& strOutput);
 	static bool SlotBuildDerEntitlements(const string& strEntitlements, string& strOutput);
 	static bool SlotBuildRequirements(const string& strBundleID, const string& strSubjectCN, string& strOutput);
@@ -46,14 +44,4 @@ public:
 
 	static string _DER(const jvalue& data);
 	static void _DERLength(string& strBlob, uint64_t uLength);
-
-	static bool ParseCodeSignature(uint8_t* pCSBase);
-	static bool SlotParseEntitlements(uint8_t* pSlotBase, CS_BlobIndex* pbi);
-	static bool SlotParseDerEntitlements(uint8_t* pSlotBase, CS_BlobIndex* pbi);
-	static bool SlotParseCodeDirectory(uint8_t* pSlotBase, CS_BlobIndex* pbi);
-	static bool SlotParseCMSSignature(uint8_t* pSlotBase, CS_BlobIndex* pbi);
-	static bool SlotParseRequirements(uint8_t* pSlotBase, CS_BlobIndex* pbi);
-	static void SlotParseGeneralTailer(uint8_t* pSlotBase, uint32_t uSlotLength);
-	static uint32_t SlotParseGeneralHeader(const char* szSlotName, uint8_t* pSlotBase, CS_BlobIndex* pbi);
 };
-

@@ -1,11 +1,9 @@
 #include "sha.h"
 #include "vfs.h"
 #include "parallel.h"
-#ifndef _WIN32
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#endif
 #include <vector>
 #include "json.h"
 #include <openssl/sha.h>
@@ -68,8 +66,7 @@ bool ZSHA::SHAFile(const char* szFile, string& strSHA1, string& strSHA256)
 	if (ZVirtual::Hashes(szFile, strSHA1, strSHA256)) {
 		return true;
 	}
-#ifndef _WIN32
-	// Autosign: small files are cheaper to read than to map (no VM work per file).
+	// Blitz: small files are cheaper to read than to map (no VM work per file).
 	{
 		int fd = open(szFile, O_RDONLY);
 		if (fd < 0) {
@@ -97,14 +94,13 @@ bool ZSHA::SHAFile(const char* szFile, string& strSHA1, string& strSHA256)
 		}
 		close(fd);
 	}
-#endif
 	size_t sSize = 0;
 	uint8_t* pBase = (uint8_t*)ZFile::MapFile(szFile, 0, 0, &sSize, true);
 	if (NULL == pBase) { // an empty file can't be mapped, but an unreadable one must not hash as empty
 		string strData;
 		return ZFile::ReadFile(szFile, strData) && ZSHA::SHA(strData, strSHA1, strSHA256);
 	}
-	// Autosign: neither digest can be split, but the two can run side by side.
+	// Blitz: neither digest can be split, but the two can run side by side.
 	ParallelFor(2, [&](size_t i) {
 		return 0 == i ? ZSHA::SHA256(pBase, sSize, strSHA256) : ZSHA::SHA1(pBase, sSize, strSHA1);
 	});
@@ -138,44 +134,3 @@ bool ZSHA::SHABase64File(const char* szFile, string& strSHA1Base64, string& strS
 	return (!strSHA1Base64.empty() && !strSHA256Base64.empty());
 }
 
-void ZSHA::Print(const char* prefix, const uint8_t* hash, uint32_t size, const char* suffix)
-{
-	ZLog::PrintV("%s", prefix);
-	for (uint32_t i = 0; i < size; i++) {
-		ZLog::PrintV("%02x", hash[i]);
-	}
-	ZLog::PrintV("%s", suffix);
-}
-
-void ZSHA::Print(const char* prefix, const string& strSHASum, const char* suffix)
-{
-	Print(prefix, (const uint8_t*)strSHASum.data(), (uint32_t)strSHASum.size(), suffix);
-}
-
-void ZSHA::PrintData1(const char* prefix, const string& strData, const char* suffix)
-{
-	string strSHASum;
-	ZSHA::SHA1(strData, strSHASum);
-	Print(prefix, strSHASum, suffix);
-}
-
-void ZSHA::PrintData1(const char* prefix, uint8_t* data, size_t size, const char* suffix)
-{
-	string strSHASum;
-	ZSHA::SHA1(data, size, strSHASum);
-	Print(prefix, strSHASum, suffix);
-}
-
-void ZSHA::PrintData256(const char* prefix, const string& strData, const char* suffix)
-{
-	string strSHASum;
-	ZSHA::SHA256(strData, strSHASum);
-	Print(prefix, strSHASum, suffix);
-}
-
-void ZSHA::PrintData256(const char* prefix, uint8_t* data, size_t size, const char* suffix)
-{
-	string strSHASum;
-	ZSHA::SHA256(data, size, strSHASum);
-	Print(prefix, strSHASum, suffix);
-}

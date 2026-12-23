@@ -10,9 +10,6 @@ public:
 public:
 	bool Init(const char* szFile);
 	bool InitV(const char* szPath, ...);
-	bool Free();
-	void PrintInfo();
-	bool CheckSignature() const;
 	bool Sign(ZSignAsset* pSignAsset,
 				bool bForce, 
 				string strBundleId, 
