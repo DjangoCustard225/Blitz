@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   icon:
-    runs-on: macos-26
+    runs-on: macos-26-intel   # GitHub often runs out of Apple silicon Macs
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
