@@ -76,6 +76,8 @@ struct SignedApp {
     var icon: Data? = nil
     /// How long each step took, in order.
     var timings: [(step: String, seconds: Double)] = []
+    /// How long it all took, leaving out any wait for the user's answer about extensions.
+    var seconds = 0.0
 }
 
 enum SigningStep: Int, CaseIterable {
@@ -165,11 +167,14 @@ enum Signer {
     }
 
     /// A profile for one bundle: reused while it still suits, otherwise made through Apple.
-    private static func bundleProfile(for bundleID: String, binary: @escaping @Sendable () -> Data,
+    private static func bundleProfile(for bundleID: String, binary: @escaping @Sendable () async -> Data,
                                 keys: SigningKeys) async throws -> Data {
         if let cached = ProfileCache.load(bundleID, keys: keys) { return cached }
-        let code = binary()
-        let capabilities = capabilityKeys.filter { contains(code, "<key>\($0.key)</key>") }.map(\.value)
+        // Worked out while the first calls to Apple are under way, which don't need it.
+        let capabilities = Task.detached(priority: .userInitiated) {
+            let code = await binary()
+            return capabilityKeys.filter { contains(code, "<key>\($0.key)</key>") }.map(\.value)
+        }
         let fresh = try await AppleAPI(keys: keys).makeProfile(bundleID: bundleID, capabilities: capabilities)
         ProfileCache.save(fresh, for: bundleID)
         return fresh
@@ -197,16 +202,29 @@ enum Signer {
         return Data(bytesNoCopy: buffer, count: length, deallocator: .free)
     }
 
-    static func sign(_ ipa: URL, keys: SigningKeys, keepExtensions: Bool = false,
-                     progress: @escaping @MainActor (SigningStep) -> Void) async throws -> SignedApp {
+    private static func seconds(_ duration: Duration) -> Double {
+        Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
+    }
+
+    /// The app's folder among the unpacked files.
+    private static func appFolder(in unpacked: URL) -> URL? {
+        (try? FileManager.default.contentsOfDirectory(at: unpacked.appending(path: "Payload"),
+                                                      includingPropertiesForKeys: nil))?
+            .first { $0.pathExtension == "app" }
+    }
+
+    /// Signs an IPA. If it has extensions, `keepExtensions` is asked whether to keep them, while
+    /// the rest is already being unpacked; an answer of nil cancels, and so returns nil.
+    static func sign(_ ipa: URL, keys: SigningKeys, keepExtensions: @escaping ([String]) async -> Bool?,
+                     progress: @escaping @MainActor (SigningStep) -> Void) async throws -> SignedApp? {
         let files = FileManager.default
         let clock = ContinuousClock()
+        let began = clock.now
         var timings: [(step: String, seconds: Double)] = []
         var mark = clock.now
         func lap(_ step: String) {
             let now = clock.now
-            let took = (now - mark).components
-            timings.append((step, Double(took.seconds) + Double(took.attoseconds) / 1e18))
+            timings.append((step, seconds(now - mark)))
             mark = now
         }
         // Each sign gets its own folder; earlier ones go unless a signed app still uses them.
@@ -222,9 +240,10 @@ enum Signer {
         defer { if !kept { discard(folder) } }
 
         await progress(.unpack)
-        // Unpack on all cores while the profile is worked out alongside.
-        let extraction = Task.detached(priority: .userInitiated) {
-            czsign_extract(ipa.path, unpacked.path)
+        // Unpack on all cores while the profile is worked out alongside. Extensions wait for the
+        // answer about them: most are removed, so unpacking them would be wasted.
+        let main = Task.detached(priority: .userInitiated) {
+            czsign_extract(ipa.path, unpacked.path, Int32(CZSIGN_WITHOUT_EXTENSIONS))
         }
 
         guard let plist = readFromIPA(ipa, "Info.plist"),
@@ -232,18 +251,41 @@ enum Signer {
               let original = info["CFBundleIdentifier"] as? String,
               let executable = info["CFBundleExecutable"] as? String
         else {
-            _ = await extraction.value
+            _ = await main.value
             throw APIError(errorDescription: "That IPA has no readable app inside.")
         }
 
         let bundleID = original.hasSuffix(".\(keys.team)") ? original : "\(original).\(keys.team)"
         if bundleID == Bundle.main.bundleIdentifier {
-            _ = await extraction.value
+            _ = await main.value
             throw APIError(errorDescription: "Blitz can't install over itself. Update it with the tool you installed it with.")
         }
 
+        let extensionPaths = extensions(in: ipa)
+        var keep = false
+        var waited = Duration.zero
+        if !extensionPaths.isEmpty {
+            let asked = clock.now
+            guard let answer = await keepExtensions(extensionPaths) else {
+                _ = await main.value
+                return nil
+            }
+            keep = answer
+            waited = clock.now - asked
+            mark += waited
+        }
+        let extraction = Task.detached(priority: .userInitiated) { [keep] in
+            let status = await main.value
+            guard status == 0, keep else { return status }
+            return czsign_extract(ipa.path, unpacked.path, Int32(CZSIGN_ONLY_EXTENSIONS))
+        }
+
+        // Not before the answer: this can add an App ID to the account.
         let profileTask = Task.detached(priority: .userInitiated) { () async throws -> Data in
-            try await bundleProfile(for: bundleID, binary: { readFromIPA(ipa, executable) ?? Data() }, keys: keys)
+            try await bundleProfile(for: bundleID, binary: {
+                guard await main.value == 0, let app = appFolder(in: unpacked) else { return Data() }
+                return (try? Data(contentsOf: app.appending(path: executable), options: .mappedIfSafe)) ?? Data()
+            }, keys: keys)
         }
 
         let extracted = await extraction.value
@@ -251,11 +293,10 @@ enum Signer {
         var folders = 0.0, filesTime = 0.0
         czsign_unpack_phases(&folders, &filesTime)
         timings += [("(folders", folders), ("files", filesTime)]
-        var read = 0.0, inflate = 0.0, crc = 0.0, write = 0.0
-        let apple = czsign_biggest_file_timing(&read, &inflate, &crc, &write) == 1
-        timings += apple
-            ? [("biggest file: read", read), ("inflate", inflate), ("CRC", crc), ("write", write)]
-            : [("biggest file: read+inflate", inflate), ("write", write)]
+        var read = 0.0, inflate = 0.0, wait = 0.0
+        let apple = czsign_biggest_file_timing(&read, &inflate, &wait) == 1
+        timings += [("biggest file: read", read), (apple ? "inflate" : "inflate (zlib)", inflate),
+                    ("check, hash, write", wait)]
         guard extracted == 0 else {
             profileTask.cancel()
             throw APIError(errorDescription: "Could not unpack that IPA.")
@@ -264,11 +305,9 @@ enum Signer {
         // Kept extensions each need a profile of their own, under the ID zsign will give them
         // (the app's new ID in place of its old one, as in com.app.TEAM.Widget).
         var extensionTasks: [Task<Data, Error>] = []
-        if keepExtensions {
-            let app = (try? files.contentsOfDirectory(at: unpacked.appending(path: "Payload"),
-                                                      includingPropertiesForKeys: nil))?
-                .first { $0.pathExtension == "app" }
-            for path in extensions(in: ipa) {
+        if keep {
+            let app = appFolder(in: unpacked)
+            for path in extensionPaths {
                 guard let folder = app?.appending(path: path),
                       let data = try? Data(contentsOf: folder.appending(path: "Info.plist")),
                       let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
@@ -309,12 +348,12 @@ enum Signer {
         let password = keys.p12_password
         lap("Write keys")
         // The plan pointer crosses threads as a bit pattern.
-        let (result, planBits, signing, packing) = await Task.detached(priority: .userInitiated) {
+        let (result, planBits, signing, packing) = await Task.detached(priority: .userInitiated) { [keep] in
             var signing = 0.0, packing = 0.0
             var plan: UnsafeMutableRawPointer?
             let result = withCStrings(profilePaths) { profiles in
                 czsign_sign(ipa.path, unpacked.path, p12File.path, password, profiles, Int32(profilePaths.count),
-                            keepExtensions ? 1 : 0, bundleID, output.path, &plan, &signing, &packing)
+                            keep ? 1 : 0, bundleID, output.path, &plan, &signing, &packing)
             }
             return (result, UInt(bitPattern: plan), signing, packing)
         }.value
@@ -335,7 +374,8 @@ enum Signer {
             version: info["CFBundleShortVersionString"] as? String ?? "1.0",
             title: info["CFBundleDisplayName"] as? String ?? info["CFBundleName"] as? String ?? bundleID,
             icon: icon(in: ipa, info: info),
-            timings: timings)
+            timings: timings,
+            seconds: seconds(clock.now - began - waited))
     }
 }
 

@@ -1,0 +1,36 @@
+name: Compile icon
+
+# Compiles AppIcon.icon with Xcode, which Linux can't do. Download the AppIcon.compiled artifact
+# into AppIcon.compiled/ and commit it; build.sh then puts it in every build.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - AppIcon.icon/**
+      - compile-icon.sh
+      - icon.py
+      - .github/workflows/compile-icon.yml
+
+permissions:
+  contents: read
+
+jobs:
+  icon:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile
+        run: |
+          xcodebuild -version
+          ./compile-icon.sh
+          # Every appearance should be in there, not only the default one.
+          xcrun assetutil --info AppIcon.compiled/Assets.car | tee assets.json | grep -i '"Appearance"' | sort | uniq -c
+          ls -l AppIcon.compiled
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AppIcon.compiled
+          path: AppIcon.compiled
+          if-no-files-found: error

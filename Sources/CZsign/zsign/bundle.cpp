@@ -212,6 +212,8 @@ bool ZBundle::GenerateCodeResources(const string& strFolder, jvalue& jvCodeRes)
 		return false;
 	}
 
+	jvalue& jvFiles = jvCodeRes["files"];
+	jvalue& jvFiles2 = jvCodeRes["files2"];
 	for (size_t idx = 0; idx < arrKeys.size(); idx++) {
 		string strKey = arrKeys[idx];
 		if (m_bRemoveProvision && strKey == "embedded.mobileprovision") {
@@ -240,20 +242,24 @@ bool ZBundle::GenerateCodeResources(const string& strFolder, jvalue& jvCodeRes)
 			bomit2 = true;
 		}
 
+		// Autosign: look each entry up once, not once per field.
+		bool bOptional = (string::npos != strKey.rfind(".lproj/"));
 		if (!bomit1) {
-			if (string::npos != strKey.rfind(".lproj/")) {
-				jvCodeRes["files"][strKey]["hash"] = "data:" + strSHA1Base64;
-				jvCodeRes["files"][strKey]["optional"] = true;
+			jvalue& jvFile = jvFiles[strKey];
+			if (bOptional) {
+				jvFile["hash"] = "data:" + strSHA1Base64;
+				jvFile["optional"] = true;
 			} else {
-				jvCodeRes["files"][strKey] = "data:" + strSHA1Base64;
+				jvFile = "data:" + strSHA1Base64;
 			}
 		}
 
 		if (!bomit2) {
-			jvCodeRes["files2"][strKey]["hash"] = "data:" + strSHA1Base64;
-			jvCodeRes["files2"][strKey]["hash2"] = "data:" + strSHA256Base64;
-			if (string::npos != strKey.rfind(".lproj/")) {
-				jvCodeRes["files2"][strKey]["optional"] = true;
+			jvalue& jvFile = jvFiles2[strKey];
+			jvFile["hash"] = "data:" + strSHA1Base64;
+			jvFile["hash2"] = "data:" + strSHA256Base64;
+			if (bOptional) {
+				jvFile["optional"] = true;
 			}
 		}
 	}
