@@ -1,5 +1,6 @@
 #include "sha.h"
 #include "vfs.h"
+#include "parallel.h"
 #ifndef _WIN32
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -103,8 +104,10 @@ bool ZSHA::SHAFile(const char* szFile, string& strSHA1, string& strSHA256)
 		string strData;
 		return ZFile::ReadFile(szFile, strData) && ZSHA::SHA(strData, strSHA1, strSHA256);
 	}
-	ZSHA::SHA1(pBase, sSize, strSHA1);
-	ZSHA::SHA256(pBase, sSize, strSHA256);
+	// Autosign: neither digest can be split, but the two can run side by side.
+	ParallelFor(2, [&](size_t i) {
+		return 0 == i ? ZSHA::SHA256(pBase, sSize, strSHA256) : ZSHA::SHA1(pBase, sSize, strSHA1);
+	});
 	if (NULL != pBase && sSize > 0) {
 		ZFile::UnmapFile(pBase, sSize);
 	}

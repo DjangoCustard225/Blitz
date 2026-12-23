@@ -602,10 +602,9 @@ bool ZArchO::Sign(ZSignAsset* pSignAsset,
 	return true;
 }
 
-uint32_t ZArchO::ReallocCodeSignSpace(const string& strNewFile)
+// Autosign: the header changes alone, so ZMachO can grow the file in place rather than copy it.
+uint32_t ZArchO::ReserveCodeSignSpace()
 {
-	ZFile::RemoveFile(strNewFile.c_str());
-
 	uint32_t uNewLength = m_uCodeLength + ZUtil::ByteAlign(((m_uCodeLength / 4096) + 1) * (20 + 32), 4096) + 32768; //32K Should Be Enough
 	if (NULL == m_pLinkEditSegment || uNewLength <= m_uLength) {
 		return 0;
@@ -648,6 +647,17 @@ uint32_t ZArchO::ReallocCodeSignSpace(const string& strNewFile)
 		m_pHeader->sizeofcmds = BO(BO(m_pHeader->sizeofcmds) + sizeof(codesignature_command));
 	}
 	pcslc->datasize = BO(uNewLength - m_uCodeLength);
+	return uNewLength;
+}
+
+uint32_t ZArchO::ReallocCodeSignSpace(const string& strNewFile)
+{
+	ZFile::RemoveFile(strNewFile.c_str());
+
+	uint32_t uNewLength = ReserveCodeSignSpace();
+	if (0 == uNewLength) {
+		return 0;
+	}
 
 	if (!ZFile::AppendFile(strNewFile.c_str(), (const char*)m_pBase, m_uLength)) {
 		return 0;

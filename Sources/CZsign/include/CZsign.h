@@ -5,12 +5,16 @@
 extern "C" {
 #endif
 
-/// Unpack an IPA into an empty folder. Returns 0 on success.
-int czsign_extract(const char *ipa, const char *folder);
+/// What to unpack. Extensions can follow separately, once it is known whether to keep them.
+enum { CZSIGN_EVERYTHING = 0, CZSIGN_WITHOUT_EXTENSIONS = 1, CZSIGN_ONLY_EXTENSIONS = 2 };
 
-/// How long the last unpack spent on its biggest file. Returns 1 if libcompression
-/// inflated it, 0 if zlib did (then `inflate` includes reading and the CRC).
-int czsign_biggest_file_timing(double *read, double *inflate, double *crc, double *write);
+/// Unpack an IPA into an empty folder, or its extensions (CZSIGN_ONLY_EXTENSIONS) into the
+/// folder the rest was unpacked to. Returns 0 on success.
+int czsign_extract(const char *ipa, const char *folder, int part);
+
+/// How long the last unpack spent on its biggest file; `wait` is what checking, hashing and
+/// writing it added on top. Returns 1 if libcompression inflated it, 0 if zlib did.
+int czsign_biggest_file_timing(double *read, double *inflate, double *wait);
 
 /// How long the last unpack spent creating folders, then writing files.
 void czsign_unpack_phases(double *folders, double *files);
