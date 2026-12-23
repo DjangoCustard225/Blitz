@@ -15,7 +15,6 @@ struct InstallView: View {
     /// The extensions of the IPA being signed while we ask whether to keep them.
     @State private var extensionNames: [String] = []
     @State private var extensionAnswer: CheckedContinuation<Bool?, Never>?
-    @State private var seconds: Double = 0
     @State private var error: String?
     @State private var background = BackgroundTime()
 
@@ -134,7 +133,7 @@ struct InstallView: View {
             }
 
             Section {
-                TimingList(total: seconds, timings: app.timings)
+                TimingList(total: app.seconds, timings: app.timings)
             }
         }
         .listSectionSpacing(.compact)
@@ -187,6 +186,7 @@ struct InstallView: View {
         installer.reset()
         step = .unpack
         background.begin()
+        Installer.warmUp()
         UIApplication.shared.isIdleTimerDisabled = true
         Task {
             let scoped = url.startAccessingSecurityScopedResource()
@@ -195,22 +195,13 @@ struct InstallView: View {
                 UIApplication.shared.isIdleTimerDisabled = false
                 step = nil
             }
-            // Apps with extensions: ask, as some (browsers, keyboards) don't work without them.
-            var keep = false
-            let found = Signer.extensions(in: url)
-            if !found.isEmpty {
-                guard let answer = await askAboutExtensions(found) else {
+            do {
+                // Apps with extensions: ask, as some (browsers, keyboards) don't work without them.
+                guard let app = try await Signer.sign(url, keys: keys, keepExtensions: askAboutExtensions,
+                                                      progress: { step = $0 }) else {
                     background.end()
                     return
                 }
-                keep = answer
-            }
-            let clock = ContinuousClock()
-            let began = clock.now
-            do {
-                let app = try await Signer.sign(url, keys: keys, keepExtensions: keep) { step = $0 }
-                let took = (clock.now - began).components
-                seconds = Double(took.seconds) + Double(took.attoseconds) / 1e18
                 signed = app
                 // iOS only shows its prompt for the app on screen.
                 if scenePhase == .active { installer.install(app) }

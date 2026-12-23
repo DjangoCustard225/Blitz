@@ -99,7 +99,7 @@ struct AppleAPI {
     }
 
     /// Ensure the device, App ID and certificate exist, then return a fresh profile.
-    func makeProfile(bundleID: String, capabilities: [String]) async throws -> Data {
+    func makeProfile(bundleID: String, capabilities: Task<[String], Never>) async throws -> Data {
         do {
             return try await profile(bundleID: bundleID, capabilities: capabilities)
         } catch {
@@ -144,7 +144,7 @@ struct AppleAPI {
 
     /// Ensure the device, App ID and certificate exist, then return a fresh profile. Every call
     /// to Apple takes about a second, so the independent ones run side by side.
-    private func profile(bundleID: String, capabilities: [String]) async throws -> Data {
+    private func profile(bundleID: String, capabilities: Task<[String], Never>) async throws -> Data {
         let encoded = bundleID.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? bundleID
         let name = "blitz-profile \(bundleID)"
         let encodedName = name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? name
@@ -162,7 +162,7 @@ struct AppleAPI {
         let appIDValue = id(appID!)
 
         // Capabilities and removing the old profile don't depend on each other.
-        var chores: [Task<Void, Never>] = capabilities.map { capability in
+        var chores: [Task<Void, Never>] = await capabilities.value.map { capability in
             Task {
                 // Fails harmlessly when it is already on.
                 _ = try? await create("bundleIdCapabilities", ["capabilityType": capability],

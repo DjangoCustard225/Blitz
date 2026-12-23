@@ -1,5 +1,7 @@
 #include "archive.h"
 #include "vfs.h"
+#include "parallel.h"
+#include "zipindex.h"
 #include <sys/stat.h>
 #ifndef _WIN32
 #include <fcntl.h>
@@ -209,11 +211,6 @@ uint16_t NameFlags(const string& name)
 	return 0;
 }
 
-struct FastSource {
-	unz_file_info64 info;
-	uint64_t data = 0; // where the compressed bytes start
-};
-
 } // namespace
 
 // The finished zip, described instead of written: header bytes in memory, then ranges of
@@ -276,42 +273,12 @@ struct ZipPlan {
 	}
 };
 
-static bool PreadAll(int fd, uint8_t* p, size_t n, uint64_t at)
-{
-	while (n > 0) {
-		ssize_t got = pread(fd, p, n, (off_t)at);
-		if (got < 0 && errno == EINTR) continue;
-		if (got <= 0) return false;
-		p += got;
-		n -= (size_t)got;
-		at += (uint64_t)got;
-	}
-	return true;
-}
-
 // status: 1 planned, 0 failed, -1 this zip needs zip64 or similar (use minizip instead).
 ZipPlan* Zip::Plan(const string& strFolder, const string& strSourceZip, int& status)
 {
 	status = 0;
-	// The source's entries and where each one's data starts.
-	unzFile src = unzOpen64(strSourceZip.c_str());
-	if (!src) return NULL;
-	unordered_map<string, FastSource> sources;
-	bool bListed = true;
-	for (int s = unzGoToFirstFile(src); s == UNZ_OK; s = unzGoToNextFile(src)) {
-		FastSource e;
-		char name[PATH_MAX] = { 0 };
-		if (UNZ_OK != unzGetCurrentFileInfo64(src, &e.info, name, sizeof(name) - 1, NULL, 0, NULL, 0) ||
-			UNZ_OK != unzOpenCurrentFile2(src, NULL, NULL, 1)) {
-			bListed = false;
-			break;
-		}
-		e.data = unzGetCurrentFileZStreamPos64(src);
-		unzCloseCurrentFile(src);
-		sources[name] = e;
-	}
-	unzClose(src);
-	if (!bListed) {
+	shared_ptr<const ZipIndex> sources = ZipIndex::Open(strSourceZip);
+	if (!sources) {
 		status = -1;
 		return NULL;
 	}
@@ -320,42 +287,42 @@ ZipPlan* Zip::Plan(const string& strFolder, const string& strSourceZip, int& sta
 	struct Item {
 		string path, name;
 		bool folder;
-		const FastSource* source; // copy raw from here, or store the file on disk
+		const ZipEntry* source; // copy raw from here, or store the file on disk
 		uint64_t size;
 		time_t mtime;
+		uint32_t crc;
 	};
 	vector<Item> items;
 	uint64_t total = 0;
 	bool bPlain = true;
 	ZFile::EnumFolder(strFolder.c_str(), true, NULL, [&](bool bFolder, const string& strPath) {
-		Item item{ strPath, strPath.substr(strFolder.size() + 1), bFolder, NULL, 0, 0 };
+		Item item{ strPath, strPath.substr(strFolder.size() + 1), bFolder, NULL, 0, 0, 0 };
 		if (bFolder) {
 			item.name += "/";
 		} else {
-			auto it = sources.find(item.name);
+			const ZipEntry* source = sources->find(item.name);
 			struct stat st = { 0 };
 			if (ZVirtual::Has(strPath)) {
-				if (it == sources.end()) {
+				if (NULL == source) {
 					bPlain = false;
 					return true;
 				}
-				item.source = &it->second;
+				item.source = source;
 			} else if (0 != stat(strPath.c_str(), &st)) {
 				bPlain = false;
 				return true;
-			} else if (it != sources.end() && IsUnpacked(st) && (uint64_t)st.st_size == it->second.info.uncompressed_size) {
-				item.source = &it->second;
+			} else if (NULL != source && IsUnpacked(st) && (uint64_t)st.st_size == source->usize) {
+				item.source = source;
 			} else {
 				item.size = (uint64_t)st.st_size;
 				item.mtime = st.st_mtime;
 			}
 			if (item.source) {
-				const unz_file_info64& info = item.source->info;
-				if ((info.flag & 1) || info.compressed_size >= 0xffffffffULL || info.uncompressed_size >= 0xffffffffULL) {
+				if ((source->flags & 1) || source->csize >= 0xffffffffULL || source->usize >= 0xffffffffULL) {
 					bPlain = false; // encrypted or zip64: leave it to minizip
 					return true;
 				}
-				item.size = info.compressed_size;
+				item.size = source->csize;
 			}
 		}
 		total += item.size + 2 * (item.name.size() + 46);
@@ -373,9 +340,43 @@ ZipPlan* Zip::Plan(const string& strFolder, const string& strSourceZip, int& sta
 		delete plan;
 		return NULL;
 	}
+
+	// Files changed by signing are stored, so they need a CRC: work it out in pieces on every
+	// core, and join the pieces up.
+	struct Piece {
+		size_t item;
+		uint64_t at, size;
+		uLong crc;
+	};
+	vector<Piece> pieces;
+	const uint64_t uPiece = 4 << 20;
+	for (size_t i = 0; i < items.size(); i++) {
+		if (items[i].folder || items[i].source) continue;
+		for (uint64_t at = 0; at < items[i].size; at += uPiece) {
+			pieces.push_back({ i, at, std::min(uPiece, items[i].size - at), 0 });
+		}
+	}
+	bool bRead = ParallelFor(pieces.size(), [&](size_t i) {
+		static thread_local vector<uint8_t> buffer;
+		Piece& piece = pieces[i];
+		buffer.resize((size_t)piece.size);
+		int fd = open(items[piece.item].path.c_str(), O_RDONLY);
+		bool ok = fd >= 0 && PreadAll(fd, buffer.data(), buffer.size(), piece.at);
+		if (fd >= 0) close(fd);
+		piece.crc = crc32(0, buffer.data(), (uInt)buffer.size());
+		return ok;
+	});
+	if (!bRead) {
+		delete plan;
+		return NULL;
+	}
+	for (const Piece& piece : pieces) {
+		Item& item = items[piece.item];
+		item.crc = (uint32_t)crc32_combine(item.crc, piece.crc, (z_off_t)piece.size);
+	}
+
 	vector<FastEntry> written;
 	written.reserve(items.size());
-	vector<uint8_t> buffer;
 	for (const Item& item : items) {
 		FastEntry e;
 		e.name = item.name;
@@ -386,41 +387,29 @@ ZipPlan* Zip::Plan(const string& strFolder, const string& strSourceZip, int& sta
 			e.flags = NameFlags(e.name);
 			plan->local(e);
 		} else if (item.source) {
-			const unz_file_info64& info = item.source->info;
-			e.madeBy = (uint16_t)info.version;
-			e.needed = (uint16_t)info.version_needed;
-			e.flags = (uint16_t)(info.flag & ~0x0008); // sizes are in the header, no data descriptor
-			e.method = (uint16_t)info.compression_method;
-			e.dosDate = (uint32_t)info.dosDate;
-			e.crc = (uint32_t)info.crc;
-			e.csize = info.compressed_size;
-			e.usize = info.uncompressed_size;
-			e.internal = (uint16_t)info.internal_fa;
-			e.external = (uint32_t)info.external_fa;
-			plan->local(e);
-			plan->range(1, item.source->data, e.csize);
-		} else {
-			// Changed by signing: stored, with its CRC worked out now.
-			if (buffer.empty()) buffer.resize(4 << 20);
-			int fd = open(item.path.c_str(), O_RDONLY);
-			uLong crc = crc32(0, NULL, 0);
-			uint64_t done = 0;
-			while (fd >= 0 && done < item.size) {
-				ssize_t got = read(fd, buffer.data(), (size_t)std::min<uint64_t>(buffer.size(), item.size - done));
-				if (got < 0 && errno == EINTR) continue;
-				if (got <= 0) break;
-				crc = crc32(crc, buffer.data(), (uInt)got);
-				done += (uint64_t)got;
-			}
-			if (fd >= 0) close(fd);
-			if (fd < 0 || done != item.size) {
+			const ZipEntry& from = *item.source;
+			uint64_t data = sources->dataOffset(plan->source, from);
+			if (0 == data) {
 				delete plan;
 				return NULL;
 			}
+			e.madeBy = from.madeBy;
+			e.needed = from.needed;
+			e.flags = (uint16_t)(from.flags & ~0x0008); // sizes are in the header, no data descriptor
+			e.method = from.method;
+			e.dosDate = from.dosDate;
+			e.crc = from.crc;
+			e.csize = from.csize;
+			e.usize = from.usize;
+			e.internal = from.internal;
+			e.external = from.external;
+			plan->local(e);
+			plan->range(1, data, e.csize);
+		} else {
 			e.flags = NameFlags(e.name);
 			e.dosDate = DosDate(item.mtime);
 			e.csize = e.usize = item.size;
-			e.crc = (uint32_t)crc;
+			e.crc = item.crc;
 			plan->local(e);
 			plan->files.push_back(item.path);
 			plan->range(2, 0, item.size, (uint32_t)(plan->files.size() - 1));
