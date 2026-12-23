@@ -16,7 +16,16 @@ final class Installer: ObservableObject {
     private let plain = LocalServer()
     private let background = BackgroundTime()
     // A public DNS name for 127.0.0.1. iOS's installer refused the bare address and "localhost".
-    static let host = "127.0.0.1.sslip.io"
+    nonisolated static let host = "127.0.0.1.sslip.io"
+
+    /// Looks up the install address ahead of time, so neither this app nor iOS waits for DNS once
+    /// the app is signed: the system remembers the answer.
+    static func warmUp() {
+        Task.detached(priority: .utility) {
+            var found: UnsafeMutablePointer<addrinfo>?
+            if getaddrinfo(host, nil, nil, &found) == 0 { freeaddrinfo(found) }
+        }
+    }
 
     static func identity() throws -> SecIdentity {
         var items: CFArray?

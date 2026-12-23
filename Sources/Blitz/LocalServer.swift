@@ -150,17 +150,39 @@ final class LocalServer {
         sendBody(connection, file, from: start, to: end, path, sent)
     }
 
-    /// Sends the body a piece at a time, each read as the last one is handed to the network,
-    /// so even a large IPA is never held in memory whole.
+    /// A piece of a file, being read on another thread.
+    private final class Piece: @unchecked Sendable {
+        let size: Int
+        private let finished = DispatchGroup()
+        private var data: Data?
+
+        init(_ file: File, from offset: UInt64, to end: UInt64) {
+            size = Int(min(UInt64(4 << 20), end > offset ? end - offset : 0))
+            finished.enter()
+            DispatchQueue.global(qos: .userInitiated).async { [self] in
+                data = file.read(offset, size)
+                finished.leave()
+            }
+        }
+
+        func wait() -> Data? {
+            finished.wait()
+            return data
+        }
+    }
+
+    /// Sends the body a piece at a time, reading the next one while the last is encrypted and
+    /// sent, so even a large IPA is never held in memory whole.
     private static func sendBody(_ connection: NWConnection, _ file: File, from offset: UInt64, to end: UInt64,
-                                 _ path: String, _ sent: @escaping (String) -> Void) {
-        let want = Int(min(UInt64(4 << 20), end > offset ? end - offset : 0))
-        guard let chunk = file.read(offset, want), chunk.count == want else {
+                                 _ path: String, _ sent: @escaping (String) -> Void, ready: Piece? = nil) {
+        let piece = ready ?? Piece(file, from: offset, to: end)
+        guard let chunk = piece.wait(), chunk.count == piece.size else {
             connection.cancel() // the file could not be read: the client sees a short body
             return
         }
         let next = offset + UInt64(chunk.count)
         let last = next >= end
+        let following = last ? nil : Piece(file, from: next, to: end)
         // Every piece is a complete send of its own. (A piece left "incomplete" holds back the
         // final one, which then never goes out: the download stalls just before the end.)
         connection.send(content: chunk, contentContext: last ? .finalMessage : .defaultMessage, isComplete: true,
@@ -171,7 +193,7 @@ final class LocalServer {
                 sent(path)
                 connection.cancel()
             } else {
-                sendBody(connection, file, from: next, to: end, path, sent)
+                sendBody(connection, file, from: next, to: end, path, sent, ready: following)
             }
         })
     }

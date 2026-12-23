@@ -165,6 +165,20 @@ bool ZMachO::ReallocCodeSignSpace()
 {
 	ZLog::Warn(">>> Realloc CodeSignature space... \n");
 
+#ifndef _WIN32
+	// Autosign: with one architecture the signature is last, so extend the file (with zeros)
+	// where it is. Copying a big binary to make room took longer than signing it.
+	if (1 == m_arrArchOes.size() && m_arrArchOes[0]->m_pBase == m_pBase) {
+		uint32_t uNewLength = m_arrArchOes[0]->ReserveCodeSignSpace();
+		if (uNewLength <= 0) {
+			ZLog::Error(">>> Failed!\n");
+			return false;
+		}
+		CloseFile();
+		return 0 == truncate(m_strFile.c_str(), uNewLength) && OpenFile(m_strFile.c_str());
+	}
+#endif
+
 	vector<uint32_t> arrMachOesSizes;
 	for (size_t i = 0; i < m_arrArchOes.size(); i++) {
 		string strNewArchOFile;
