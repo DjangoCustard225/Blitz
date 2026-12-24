@@ -124,7 +124,7 @@ enum Signer {
             else { return nil }
             let newID = id.replacingOccurrences(of: original, with: bundleID)
             guard newID.hasPrefix(bundleID + ".") else {
-                throw APIError(errorDescription: "The extension \(id) isn't named after the app, so it can't be kept. Install with extensions removed.")
+                throw UnkeepableExtension(id: id)
             }
             return (newID, folder.appending(path: info["CFBundleExecutable"] as? String ?? ""))
         }
@@ -137,7 +137,7 @@ enum Signer {
 
     /// Signs an IPA. If it has extensions, `keepExtensions` is asked whether to keep them, while
     /// the rest is already being unpacked; an answer of nil cancels, and so returns nil.
-    static func sign(_ ipa: URL, keys: SigningKeys, keepExtensions: @escaping ([String]) async -> Bool?,
+    static func sign(_ ipa: URL, keys: SigningKeys, keepExtensions: @escaping (ExtensionQuestion) async -> Bool?,
                      progress: @escaping @MainActor (SigningStep) -> Void) async throws -> SignedApp? {
         let files = FileManager.default
         let clock = ContinuousClock()
@@ -183,12 +183,16 @@ enum Signer {
             throw APIError(errorDescription: "Blitz can't install over itself. Update it with the tool you installed it with.")
         }
 
+        let title = info["CFBundleDisplayName"] as? String ?? info["CFBundleName"] as? String ?? bundleID
         let extensionPaths = extensions(in: ipa)
         var keep = false
         var waited = Duration.zero
         if !extensionPaths.isEmpty {
             let asked = clock.now
-            guard let answer = await keepExtensions(extensionPaths) else {
+            let names = extensionPaths.map {
+                URL(filePath: $0).deletingPathExtension().lastPathComponent
+            }
+            guard let answer = await keepExtensions(.init(bundleID: original, title: title, names: names)) else {
                 _ = await main.value
                 return nil
             }
@@ -276,7 +280,7 @@ enum Signer {
             package: package,
             bundleID: bundleID,
             version: info["CFBundleShortVersionString"] as? String ?? "1.0",
-            title: info["CFBundleDisplayName"] as? String ?? info["CFBundleName"] as? String ?? bundleID,
+            title: title,
             icon: icon(in: ipa, info: info),
             timings: timings,
             seconds: seconds(clock.now - began - waited))

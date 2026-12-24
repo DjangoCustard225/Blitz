@@ -192,11 +192,10 @@ private struct DownloadButton: View {
     let get: () -> Void
 
     var body: some View {
-        let phase: GetButton.Phase = downloader.appID != app.id ? .idle
-            : downloader.started ? .downloading(downloader.fraction) : .starting
-        GetButton(phase: phase, prominent: prominent,
-                  disabled: downloader.appID != nil && downloader.appID != app.id,
-                  get: get, cancel: downloader.cancel)
+        let phase: GetButton.Phase = downloader.appID == app.id
+            ? (downloader.started ? .downloading(downloader.fraction) : .starting)
+            : downloader.waiting.contains { $0.id == app.id } ? .starting : .idle
+        GetButton(phase: phase, prominent: prominent, get: get, cancel: { downloader.cancel(app) })
     }
 }
 

@@ -119,35 +119,38 @@ final class Catalog {
     }
 }
 
-/// Downloads one IPA at a time, reporting progress.
+/// Downloads IPAs one at a time, reporting progress.
 @MainActor @Observable
 final class Downloader {
     private(set) var appID: String?
     private(set) var fraction = 0.0
     /// The server has answered and said how big the file is, so there is progress to show.
     private(set) var started = false
+    /// Asked for while another app was downloading.
+    private(set) var waiting: [RepoApp] = []
     var error: String?
 
     @ObservationIgnored private var task: URLSessionDownloadTask?
     @ObservationIgnored private var observation: NSKeyValueObservation?
     @ObservationIgnored private let background = BackgroundTime()
 
-    func cancel() {
-        task?.cancel()
+    func cancel(_ app: RepoApp) {
+        if app.id == appID { task?.cancel() } else { waiting.removeAll { $0.id == app.id } }
     }
 
     func download(_ app: RepoApp, then finish: @escaping @MainActor (URL) -> Void) {
-        guard appID == nil else { return }
+        guard appID == nil else {
+            waiting.append(app)
+            return
+        }
         appID = app.id
         fraction = 0
         started = false
-        error = nil
         background.begin()
 
         var name = app.name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: "\\", with: "-")
         while name.hasPrefix(".") { name.removeFirst() }
-        let folder = FileManager.default.temporaryDirectory.appending(path: "downloads")
-        let destination = folder.appending(path: "\(name.isEmpty ? "app" : name).ipa")
+        let filename = "\(name.isEmpty ? "app" : name).ipa"
 
         let task = URLSession.shared.downloadTask(with: app.download) { temp, response, failure in
             // The temporary file disappears when this closure returns, so move it now.
@@ -157,10 +160,7 @@ final class Downloader {
                 guard let temp, (200..<300).contains(code) else {
                     throw APIError(errorDescription: "Download failed (error \(code)).")
                 }
-                try? FileManager.default.removeItem(at: folder)
-                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                try FileManager.default.moveItem(at: temp, to: destination)
-                return destination
+                return try IncomingFile.move(temp, name: filename)
             }
             Task { @MainActor in
                 self.appID = nil
@@ -168,10 +168,13 @@ final class Downloader {
                 self.task = nil
                 self.observation = nil
                 self.background.end()
+                if !self.waiting.isEmpty { self.download(self.waiting.removeFirst(), then: finish) }
                 switch result {
                 case .success(let url): finish(url)
                 case .failure(let e):
-                    if (e as? URLError)?.code != .cancelled { self.error = e.localizedDescription }
+                    if (e as? URLError)?.code != .cancelled {
+                        self.error = "\(app.name): \(e.localizedDescription)"
+                    }
                 }
             }
         }

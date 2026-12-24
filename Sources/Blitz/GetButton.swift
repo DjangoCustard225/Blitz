@@ -10,7 +10,6 @@ struct GetButton: View {
     let phase: Phase
     /// Filled blue with white text (the app page), rather than grey with blue text (lists).
     var prominent = false
-    var disabled = false
     let get: () -> Void
     let cancel: () -> Void
 
@@ -28,8 +27,6 @@ struct GetButton: View {
                         .contentShape(.capsule)
                 }
                 .buttonStyle(PressStyle())
-                .disabled(disabled)
-                .opacity(disabled ? 0.45 : 1)
                 .transition(.scale(scale: 0.6).combined(with: .opacity))
             case .starting, .downloading:
                 Button(action: cancel) {

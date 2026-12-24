@@ -18,22 +18,38 @@ enum SharedFile {
     }
 
     /// iOS copies files it can't open in place to Documents/Inbox and leaves them there. Move
-    /// such a copy to the temporary folder, replacing the last one, and empty the Inbox.
+    /// such a copy to a temporary folder, which goes once the app is installed.
     static func claim(_ file: URL) -> URL {
-        let files = FileManager.default
         let inbox = URL.documentsDirectory.appending(path: "Inbox")
         guard file.deletingLastPathComponent().resolvingSymlinksInPath().path == inbox.resolvingSymlinksInPath().path
         else { return file }
-        let folder = files.temporaryDirectory.appending(path: "shared")
-        let moved = folder.appending(path: file.lastPathComponent)
-        try? files.removeItem(at: folder)
-        do {
-            try files.createDirectory(at: folder, withIntermediateDirectories: true)
-            try files.moveItem(at: file, to: moved)
-        } catch { return file }
-        for left in (try? files.contentsOfDirectory(at: inbox, includingPropertiesForKeys: nil)) ?? [] {
-            try? files.removeItem(at: left)
-        }
+        return (try? IncomingFile.move(file, name: file.lastPathComponent)) ?? file
+    }
+}
+
+/// Blitz's own copies of IPAs waiting to be installed. Each has a folder of its own, so apps
+/// with the same name can wait side by side.
+enum IncomingFile {
+    private static var folder: URL { URL.temporaryDirectory.appending(path: "incoming") }
+
+    static func move(_ file: URL, name: String) throws -> URL {
+        let files = FileManager.default
+        let home = folder.appending(path: UUID().uuidString)
+        try files.createDirectory(at: home, withIntermediateDirectories: true)
+        let moved = home.appending(path: name)
+        try files.moveItem(at: file, to: moved)
         return moved
+    }
+
+    /// Deletes a copy that is no longer needed. Files the user picked are left alone.
+    static func release(_ file: URL) {
+        let home = file.deletingLastPathComponent()
+        guard home.deletingLastPathComponent().path == folder.path else { return }
+        try? FileManager.default.removeItem(at: home)
+    }
+
+    /// Deletes copies left by a queue that was cut short.
+    static func releaseAll() {
+        try? FileManager.default.removeItem(at: folder)
     }
 }

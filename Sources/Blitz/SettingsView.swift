@@ -5,6 +5,7 @@ struct SettingsView: View {
     @Binding var keys: SigningKeys?
     let installer: Installer
     let check: DeviceCheck
+    let choices: ExtensionChoices
 
     var body: some View {
         NavigationStack {
@@ -20,6 +21,12 @@ struct SettingsView: View {
                         SigningPage(keys: $keys, check: check)
                     } label: {
                         step("Signing", done: keys != nil, status: keys?.team ?? "Not Set Up")
+                    }
+                }
+
+                Section {
+                    NavigationLink { ExtensionChoicesPage(choices: choices) } label: {
+                        Label("App Extensions", systemImage: "puzzlepiece.extension")
                     }
                 }
 

@@ -7,14 +7,19 @@ final class Installer: ObservableObject {
     enum State: Equatable {
         case idle
         case waiting      // iOS is showing its Install prompt
+        case sending      // iOS is fetching the app
         case delivered    // iOS has the whole file
         case failed(String)
+
+        var busy: Bool { self == .waiting || self == .sending }
     }
 
     @Published var state = State.idle
     private let secure = LocalServer()
     private let plain = LocalServer()
     private let background = BackgroundTime()
+    /// The install under way. An earlier one may still be sending its file.
+    private var serving: UUID?
     // A public DNS name for 127.0.0.1. iOS's installer refused the bare address and "localhost".
     nonisolated static let host = "127.0.0.1.sslip.io"
 
@@ -52,49 +57,77 @@ final class Installer: ObservableObject {
 
     func reset() {
         secure.stop()
+        serving = nil
         state = .idle
     }
 
-    func install(_ app: SignedApp) {
+    /// The prompt has closed. After Install, iOS soon asks for the app; if not, it was Cancel.
+    func promptClosed() {
+        guard state == .waiting else { return }
+        let id = serving
+        Task {
+            try? await Task.sleep(for: .seconds(5))
+            if serving == id, state == .waiting, UIApplication.shared.applicationState == .active { state = .idle }
+        }
+    }
+
+    /// Calls `delivered` once iOS has the whole app.
+    func install(_ app: SignedApp, delivered: @escaping @MainActor () -> Void) {
         do {
             secure.stop()
             state = .waiting
-            let base = "https://\(Self.host):8444"
+            // An address of its own, so iOS never gets one app's file for another.
+            let id = UUID()
+            serving = id
+            let base = "https://\(Self.host):8444/\(id)"
             let manifest: [String: Any] = ["items": [[
                 "assets": [["kind": "software-package", "url": "\(base)/app.ipa"]],
                 "metadata": ["bundle-identifier": app.bundleID, "bundle-version": app.version,
                              "kind": "software", "title": app.title],
             ]]]
             let files = [
-                "/manifest.plist": LocalServer.File(
+                "/\(id)/manifest.plist": LocalServer.File(
                     type: "application/xml",
                     data: try PropertyListSerialization.data(fromPropertyList: manifest, format: .xml, options: 0)),
-                "/app.ipa": LocalServer.File(type: "application/octet-stream", size: app.package.size) {
-                    [package = app.package] offset, count in package.read(at: offset, count: count)
+                "/\(id)/app.ipa": LocalServer.File(type: "application/octet-stream", size: app.package.size) {
+                    [weak self, package = app.package] offset, count in
+                    Task { @MainActor in self?.sending(id) }
+                    return package.read(at: offset, count: count)
                 },
             ]
             try secure.start(port: 8444, identity: try Self.identity(), files: files, sent: { [weak self] path in
-                guard path == "/app.ipa" else { return }
-                Task { @MainActor in self?.state = .delivered }
+                guard path == "/\(id)/app.ipa" else { return }
+                Task { @MainActor in
+                    guard let self, self.serving == id else { return }
+                    self.state = .delivered
+                    delivered()
+                }
             })
             background.begin()
-            Task { await checkThenOpen(base) }
+            Task { await checkThenOpen(base, id) }
         } catch {
             state = .failed(error.localizedDescription)
         }
     }
 
+    private func sending(_ id: UUID) {
+        // Also after .idle: the prompt was closed, but iOS took a while to ask.
+        if serving == id, state == .waiting || state == .idle { state = .sending }
+    }
+
     /// Fetch our own manifest first: this fails if the certificate is not trusted.
-    private func checkThenOpen(_ base: String) async {
+    private func checkThenOpen(_ base: String, _ id: UUID) async {
         let session = URLSession(configuration: .ephemeral)
         defer { session.finishTasksAndInvalidate() }
         var failure = ""
         // Retry quickly while the listener starts, instead of waiting a fixed time.
         for _ in 0..<20 {
+            guard serving == id else { return }
             do {
                 _ = try await session.data(from: URL(string: "\(base)/manifest.plist")!)
+                guard serving == id else { return }
                 let link = URL(string: "itms-services://?action=download-manifest&url=\(base)/manifest.plist")!
-                if await !UIApplication.shared.open(link) {
+                if await !UIApplication.shared.open(link), serving == id {
                     state = .failed("iOS refused the install link.")
                 }
                 return
@@ -103,6 +136,7 @@ final class Installer: ObservableObject {
                 try? await Task.sleep(for: .milliseconds(50))
             }
         }
+        guard serving == id else { return }
         state = .failed("\(failure) Check the install certificate in Settings.")
     }
 }

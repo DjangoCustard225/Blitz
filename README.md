@@ -17,8 +17,9 @@ Blitz signs IPA files and installs them directly on your iPhone. Once Blitz itse
 - **On-device signing.** Most apps sign in a few seconds.
 - **Installs from the app** through the standard iOS install prompt.
 - **Share to Blitz.** Send an IPA from Files or any other app, and Blitz signs and installs it.
+- **Several at once.** Choose, share or download several IPAs, and Blitz installs them one after another.
 - **Discover.** Add AltStore and Feather sources, then browse their apps with screenshots. Add a source by pasting its link, and import or export your whole list as a file.
-- **App extensions.** Keep or remove them per app.
+- **App extensions.** Keep or remove them per app. Blitz remembers your answer.
 - **Guided setup** the first time you open the app.
 
 ## Requirements
