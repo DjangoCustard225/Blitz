@@ -24,6 +24,10 @@ enum ProfileCache {
         try? data.write(to: folder.appending(path: bundleID))
     }
 
+    static func remove(_ bundleID: String) {
+        try? FileManager.default.removeItem(at: folder.appending(path: bundleID))
+    }
+
     static func clear() {
         try? FileManager.default.removeItem(at: folder)
     }

@@ -33,6 +33,9 @@ struct InstallView: View {
                 }
             }
             .onChange(of: sharedFiles) { picking = false }
+            .sheet(isPresented: Binding(get: { queue.memoryStep != .idle }, set: { if !$0 { queue.cancelMemory() } })) {
+                MemorySheet(queue: queue)
+            }
             .fileImporter(isPresented: $picking,
                           allowedContentTypes: [UTType(filenameExtension: "ipa") ?? .data],
                           allowsMultipleSelection: true) { result in
@@ -149,7 +152,7 @@ struct InstallView: View {
                             queue.skip()
                         }
                     } label: {
-                        Text(queue.waiting.isEmpty ? "Sign More Apps" : "Skip").frame(maxWidth: .infinity)
+                        Text(queue.waiting.isEmpty ? "Sign More Apps" : installer.state == .delivered ? "Next App" : "Skip").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.glass)
                 }
@@ -158,6 +161,7 @@ struct InstallView: View {
                 .listRowInsets(EdgeInsets())
             }
 
+            memory(app)
             waiting
             finished
 
@@ -168,6 +172,24 @@ struct InstallView: View {
         .listSectionSpacing(.compact)
         .animation(.smooth, value: installer.state)
         .sensoryFeedback(.success, trigger: installer.state) { _, new in new == .delivered }
+    }
+
+    private func memory(_ app: SignedApp) -> some View {
+        Section {
+            if app.moreMemory {
+                LabeledContent("Increased Memory Limit", value: "On")
+            } else {
+                Button(action: queue.explainMemory) {
+                    LabeledContent {
+                        Text("Turn On").foregroundStyle(.tint)
+                    } label: {
+                        Text("Increased Memory Limit").foregroundStyle(Color.primary)
+                    }
+                }
+            }
+        } footer: {
+            if !app.moreMemory { Text("For emulators, big games and other apps that run out of memory.") }
+        }
     }
 
     /// One line saying where the install is, with a matching symbol.

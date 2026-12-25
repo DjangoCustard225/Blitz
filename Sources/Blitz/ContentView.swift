@@ -27,7 +27,7 @@ struct ContentView: View {
                 InstallView(queue: queue, installer: queue.installer)
             }
             Tab("Settings", systemImage: "gearshape", value: Page.settings) {
-                SettingsView(keys: $keys, installer: queue.installer, check: check, choices: queue.choices)
+                SettingsView(keys: $keys, installer: queue.installer, check: check)
             }
         }
         .tint(.indigo)
@@ -70,7 +70,7 @@ private struct AsksAboutExtensions: ViewModifier {
             Button("Remove App Extensions", role: .destructive) { queue.answer(false) }
             Button(queue.waiting.isEmpty ? "Cancel" : "Skip This App", role: .cancel) { queue.answer(nil) }
         } message: { question in
-            Text("\(question.names.formatted()). Some apps, like browsers, don't work without their extensions. Each one kept gets its own App ID on your developer account.\n\nBlitz remembers your answer. You can change it in Settings.")
+            Text("\(question.names.formatted()). Some apps, like browsers, don't work without their extensions. Each one kept gets its own App ID on your developer account.\n\nTo always keep them, turn on Always Keep Extensions in Settings.")
         }
     }
 }

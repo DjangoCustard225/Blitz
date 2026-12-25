@@ -72,6 +72,8 @@ struct SignedApp {
     let bundleID: String
     let version: String
     let title: String
+    /// Its profile lets it use more memory than other apps.
+    var moreMemory = false
     /// The app's icon (PNG), when it ships one outside its asset catalogue.
     var icon: Data? = nil
     /// How long each step took, in order.

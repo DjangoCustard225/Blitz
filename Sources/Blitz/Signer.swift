@@ -13,6 +13,13 @@ enum SigningStep: Int, CaseIterable {
     }
 }
 
+/// What is asked about an app that contains extensions.
+struct ExtensionQuestion: Sendable {
+    let title: String
+    /// The extensions' names, such as "ShareExtension".
+    let names: [String]
+}
+
 enum Signer {
     private static let capabilityKeys = [
         "aps-environment": "PUSH_NOTIFICATIONS",
@@ -124,7 +131,7 @@ enum Signer {
             else { return nil }
             let newID = id.replacingOccurrences(of: original, with: bundleID)
             guard newID.hasPrefix(bundleID + ".") else {
-                throw UnkeepableExtension(id: id)
+                throw APIError(errorDescription: "The extension \(id) isn't named after the app, so it can't be kept. Turn off Always Keep Extensions in Settings if it's on, then choose Remove when Blitz asks.")
             }
             return (newID, folder.appending(path: info["CFBundleExecutable"] as? String ?? ""))
         }
@@ -192,7 +199,7 @@ enum Signer {
             let names = extensionPaths.map {
                 URL(filePath: $0).deletingPathExtension().lastPathComponent
             }
-            guard let answer = await keepExtensions(.init(bundleID: original, title: title, names: names)) else {
+            guard let answer = await keepExtensions(.init(title: title, names: names)) else {
                 _ = await main.value
                 return nil
             }
@@ -275,12 +282,14 @@ enum Signer {
             timings += [("Sign", signing), ("Pack", packing)]
         }
         kept = true
+        let entitlements = PropertyList.embedded(in: profile)?["Entitlements"] as? [String: Any]
 
         return SignedApp(
             package: package,
             bundleID: bundleID,
             version: info["CFBundleShortVersionString"] as? String ?? "1.0",
             title: title,
+            moreMemory: entitlements?["com.apple.developer.kernel.increased-memory-limit"] as? Bool ?? false,
             icon: icon(in: ipa, info: info),
             timings: timings,
             seconds: seconds(clock.now - began - waited))

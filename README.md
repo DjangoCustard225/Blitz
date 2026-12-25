@@ -19,7 +19,8 @@ Blitz signs IPA files and installs them directly on your iPhone. Once Blitz itse
 - **Share to Blitz.** Send an IPA from Files or any other app, and Blitz signs and installs it.
 - **Several at once.** Choose, share or download several IPAs, and Blitz installs them one after another.
 - **Discover.** Add AltStore and Feather sources, then browse their apps with screenshots. Add a source by pasting its link, and import or export your whole list as a file.
-- **App extensions.** Keep or remove them per app. Blitz remembers your answer.
+- **App extensions.** Keep or remove them per app, or always keep them all.
+- **Increased memory limit.** Give emulators and other heavy apps more memory. Apple makes you turn it on yourself, but Blitz opens the right page, then signs the app again.
 - **Guided setup** the first time you open the app.
 
 ## Requirements

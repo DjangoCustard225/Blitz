@@ -98,6 +98,24 @@ struct AppleAPI {
         return der
     }
 
+    /// Whether Increased Memory Limit is on for an app, and the page to turn it on. Apple shows
+    /// it to an API key but refuses to let one change it.
+    func memoryLimit(bundleID: String) async throws -> (raised: Bool, page: URL) {
+        guard let appID = try await appID(bundleID) else {
+            throw APIError(errorDescription: "This app has no App ID on your account. Sign it again first.")
+        }
+        // Not list(): Apple refuses a page size here.
+        let on = try await call("GET", "/bundleIds/\(id(appID))/bundleIdCapabilities")["data"] as? [[String: Any]] ?? []
+        let raised = on.contains { attribute($0, "capabilityType") == "INCREASED_MEMORY_LIMIT" }
+        return (raised, Links.appID(id(appID)))
+    }
+
+    private func appID(_ bundleID: String) async throws -> [String: Any]? {
+        let encoded = bundleID.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? bundleID
+        return try await list("/bundleIds?filter%5Bidentifier%5D=\(encoded)&fields%5BbundleIds%5D=identifier")
+            .first { attribute($0, "identifier") == bundleID }
+    }
+
     /// Ensure the device, App ID and certificate exist, then return a fresh profile.
     func makeProfile(bundleID: String, capabilities: Task<[String], Never>) async throws -> Data {
         do {
@@ -145,16 +163,15 @@ struct AppleAPI {
     /// Ensure the device, App ID and certificate exist, then return a fresh profile. Every call
     /// to Apple takes about a second, so the independent ones run side by side.
     private func profile(bundleID: String, capabilities: Task<[String], Never>) async throws -> Data {
-        let encoded = bundleID.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? bundleID
         let name = "blitz-profile \(bundleID)"
         let encodedName = name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? name
         async let certID = certificateID()
         async let deviceID = deviceID()
-        async let appIDs = list("/bundleIds?filter%5Bidentifier%5D=\(encoded)&fields%5BbundleIds%5D=identifier")
+        async let known = appID(bundleID)
         // Only the profiles with our name, not every profile on the account (which can be MBs).
         async let oldProfiles = list("/profiles?filter%5Bname%5D=\(encodedName)&fields%5Bprofiles%5D=name")
 
-        var appID = try await appIDs.first { attribute($0, "identifier") == bundleID }
+        var appID = try await known
         if appID == nil {
             let label = "blitz " + bundleID.map { $0.isLetter || $0.isNumber ? String($0) : " " }.joined()
             appID = try await create("bundleIds", ["identifier": bundleID, "name": label, "platform": "IOS"])

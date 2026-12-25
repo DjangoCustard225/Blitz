@@ -5,7 +5,7 @@ struct SettingsView: View {
     @Binding var keys: SigningKeys?
     let installer: Installer
     let check: DeviceCheck
-    let choices: ExtensionChoices
+    @AppStorage(InstallQueue.keepExtensions) private var keepExtensions = false
 
     var body: some View {
         NavigationStack {
@@ -25,9 +25,11 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    NavigationLink { ExtensionChoicesPage(choices: choices) } label: {
-                        Label("App Extensions", systemImage: "puzzlepiece.extension")
+                    Toggle(isOn: $keepExtensions) {
+                        Label("Always Keep Extensions", systemImage: "puzzlepiece.extension")
                     }
+                } footer: {
+                    Text("Keeps every app's extensions without asking. Each one gets its own App ID on your developer account.")
                 }
 
                 Section("Apple Developer") {
@@ -85,14 +87,14 @@ private struct CertificatePage: View {
                 }
             } else {
                 Section {
-                    step(1, "Download the certificate", "Tap Allow when asked.") {
+                    StepRow(1, "Download the certificate", "Tap Allow when asked.") {
                         Button("Download") { installer.downloadCertificate() }
                             .buttonStyle(.borderedProminent)
                             .buttonBorderShape(.capsule)
                             .controlSize(.small)
                     }
-                    step(2, "Install it", "Settings → Profile Downloaded → Install.")
-                    step(3, "Trust it", "Settings → General → About → Certificate Trust Settings → turn on \(certificate?.name ?? "Blitz Install CA").")
+                    StepRow(2, "Install it", "Settings → Profile Downloaded → Install.")
+                    StepRow(3, "Trust it", "Settings → General → About → Certificate Trust Settings → turn on \(certificate?.name ?? "Blitz Install CA").")
                 } header: {
                     Text("Steps")
                 } footer: {
@@ -145,29 +147,6 @@ private struct CertificatePage: View {
 
     private var tint: Color {
         check.trusted == nil ? .secondary : trusted ? .green : .orange
-    }
-
-    private func step(_ number: Int, _ title: String, _ detail: String) -> some View {
-        step(number, title, detail) { EmptyView() }
-    }
-
-    private func step<Trailing: View>(_ number: Int, _ title: String, _ detail: String,
-                                      @ViewBuilder trailing: () -> Trailing) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text("\(number)")
-                .font(.subheadline.weight(.bold).monospacedDigit())
-                .foregroundStyle(.white)
-                .frame(width: 24, height: 24)
-                .background(.tint, in: .circle)
-                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.body.weight(.medium))
-                Text(detail).font(.subheadline).foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 8)
-            trailing()
-        }
-        .padding(.vertical, 2)
     }
 }
 
